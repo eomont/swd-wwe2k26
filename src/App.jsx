@@ -572,33 +572,47 @@ function VistaReportar({ luchadores, campeones, setVista, setLuchaReciente }) {
           )}
         </div>
 
+        {/* GANADOR */}
         <div className="bg-emerald-950/20 border border-emerald-800/50 p-4 rounded-xl space-y-3">
           <div className="text-xs font-black text-emerald-400 uppercase">🏆 Ganador (vía Pinfall)</div>
-          <div className="flex gap-2">
-            <select value={ganador} onChange={e => setGanador(e.target.value)} className="flex-1 p-2.5 bg-zinc-950 border border-zinc-800 rounded-lg text-sm font-bold text-white" required>
-              <option value="">Elegir Ganador...</option>
-              {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
-            </select>
-            <div className="w-24">
-              <select value={finishersGanador} onChange={e => setFinishersGanador(e.target.value)} className="w-full p-2.5 bg-zinc-950 border border-zinc-800 rounded-lg text-sm font-bold text-amber-400 text-center">
-                {[1,2,3,4,5,6,7,8,9,10].map(n => <option key={n} value={n}>⚡ {n}</option>)}
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+            <div className="sm:col-span-7">
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Luchador ganador</label>
+              <select value={ganador} onChange={e => setGanador(e.target.value)} className="w-full p-2.5 bg-zinc-950 border border-zinc-800 rounded-lg text-sm font-bold text-white" required>
+                <option value="">Elegir Ganador...</option>
+                {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
+              </select>
+            </div>
+            <div className="sm:col-span-5">
+              <label className="block text-[10px] font-bold text-amber-400 uppercase mb-1">⚡ Finishers realizados</label>
+              <select value={finishersGanador} onChange={e => setFinishersGanador(e.target.value)} className="w-full p-2.5 bg-zinc-950 border border-amber-500/40 rounded-lg text-sm font-bold text-amber-400">
+                {[1,2,3,4,5,6,7,8,9,10].map(n => (
+                  <option key={n} value={n}>⚡ {n} {n === 1 ? 'Finisher' : 'Finishers'}</option>
+                ))}
               </select>
             </div>
           </div>
-          <p className="text-[10px] text-zinc-400">*Regla SWD: Mínimo 1 Finisher requerido para lograr el Pinfall.</p>
+          <p className="text-[10px] text-zinc-400">*Regla SWD: Mínimo 1 Finisher realizado requerido para lograr el Pinfall.</p>
         </div>
 
+        {/* PERDEDORES */}
         <div className="bg-zinc-950/60 border border-zinc-800 p-4 rounded-xl space-y-3">
           <div className="text-xs font-black text-zinc-400 uppercase">❌ Perdedor(es) (+1 pt participación)</div>
           {perdedores.map((p, idx) => (
-            <div key={idx} className="flex gap-2">
-              <select value={p.nombre} onChange={e => actualizarPerdedor(idx, 'nombre', e.target.value)} className="flex-1 p-2.5 bg-zinc-900 border border-zinc-800 rounded-lg text-sm font-bold text-white" required>
-                <option value="">Elegir Rival {idx + 1}...</option>
-                {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
-              </select>
-              <div className="w-24">
-                <select value={p.finishers} onChange={e => actualizarPerdedor(idx, 'finishers', e.target.value)} className="w-full p-2.5 bg-zinc-900 border border-zinc-800 rounded-lg text-sm font-bold text-amber-400 text-center">
-                  {[0,1,2,3,4,5,6,7,8,9,10].map(n => <option key={n} value={n}>⚡ {n}</option>)}
+            <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pt-1">
+              <div className="sm:col-span-7">
+                <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Rival {idx + 1}</label>
+                <select value={p.nombre} onChange={e => actualizarPerdedor(idx, 'nombre', e.target.value)} className="w-full p-2.5 bg-zinc-900 border border-zinc-800 rounded-lg text-sm font-bold text-white" required>
+                  <option value="">Elegir Rival {idx + 1}...</option>
+                  {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
+                </select>
+              </div>
+              <div className="sm:col-span-5">
+                <label className="block text-[10px] font-bold text-amber-400 uppercase mb-1">⚡ Finishers realizados</label>
+                <select value={p.finishers} onChange={e => actualizarPerdedor(idx, 'finishers', e.target.value)} className="w-full p-2.5 bg-zinc-900 border border-amber-500/40 rounded-lg text-sm font-bold text-amber-400">
+                  {[0,1,2,3,4,5,6,7,8,9,10].map(n => (
+                    <option key={n} value={n}>⚡ {n} {n === 1 ? 'Finisher' : 'Finishers'}</option>
+                  ))}
                 </select>
               </div>
             </div>
