@@ -16,6 +16,41 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
 
+// ROSTER WWE 2K26 (Ordenado alfabéticamente por división)
+const ROSTER_WWE2K26 = {
+  Masculino: [
+    "AJ Styles", "Abyss", "Akira Tozawa", "Aleister Black", "Alex Shelley", "Andre Chase",
+    "Andre the Giant", "Apollo Crews", "Austin Theory", "Axiom", "Batista", "Berto",
+    "Big E", "Billy Gunn", "Booker T", "Bray Wyatt / The Fiend", "Bret Hart", "Brooks Jensen",
+    "Bubba Ray Dudley", "CM Punk", "Carmelo Hayes", "Chad Gable", "Channing \"Stacks\" Lorenzo",
+    "Charlie Dempsey", "Chris Sabin", "Cody Rhodes", "Cruz Del Toro", "D-Von Dudley",
+    "Diamond Dallas Page", "Doink the Clown", "Dominik Mysterio", "Dragon Lee", "Drew McIntyre",
+    "Eddie Guerrero", "El Grande Americano", "El Hijo del Vikingo", "Elton Prince", "Erick Rowan",
+    "Ethan Page", "Finn Bálor", "Goldberg", "Grayson Waller", "Gunther", "Hank Walker",
+    "Hulk Hogan / Hollywood Hogan", "Ilja Dragunov", "Ivar", "JBL", "Jeff Hardy", "Jey Uso",
+    "Joe Hendry", "John Cena", "Josh Briggs", "Kane", "Ken Shamrock", "Kevin Nash / Diesel",
+    "Kurt Angle", "Lex Luger", "Mark Henry", "Matt Hardy", "Mick Foley", "Mr. Iguana",
+    "Mr. Perfect", "Myles Borne", "Oba Femi", "Omos", "Otis", "Pagano", "Penta",
+    "Pete Dunne", "Psycho Clown", "R-Truth", "Randy Orton", "Randy Savage", "Rey Fénix",
+    "Rick Steiner", "Ridge Holland", "Road Dogg", "Rob Van Dam", "Roddy Piper", "Roman Reigns",
+    "Scott Hall / Razor Ramon", "Scott Steiner", "Seth \"Freakin\" Rollins", "Shawn Michaels",
+    "Shawn Spears", "\"Stone Cold\" Steve Austin", "Syxx", "Talla Tonga", "Terry Funk",
+    "The Boogeyman", "The Great Khali", "The Great Muta", "The Rock", "The Sandman",
+    "The Undertaker", "Tommaso Ciampa", "Triple H", "Tyler Breeze", "Wade Barrett",
+    "William Regal", "Yoshiki Inamura"
+  ],
+  Femenino: [
+    "AJ Lee", "Alba Fyre", "Alexa Bliss", "Alundra Blayze", "Asuka", "B-Fab", "Bayley",
+    "Becky Lynch", "Bianca Belair", "Blake Monroe", "Bull Nakano", "Candice LeRae",
+    "Charlotte Flair", "Chelsea Green", "Chyna", "Eve Torres", "Fallon Henley", "Flammer",
+    "Giulia", "Ivy Nile", "Iyo Sky", "Izzi Dame", "Jacy Jayne", "Jaida Parker", "Jazmyn Nyx",
+    "Karmen Petrovic", "Kelani Jordan", "Lady Shani", "Lita", "Maryse", "Michelle McCool",
+    "Molly Holly", "Nikki Cross", "Piper Niven", "Raquel Rodriguez", "Rhea Ripley",
+    "Stacy Keibler", "Stephanie McMahon", "Stephanie Vaquer", "Torrie Wilson", "Trish Stratus",
+    "Wendy Choo", "Wren Sinclair", "Zaria", "Zelina Vega", "Zoey Stark"
+  ]
+};
+
 const TITULOS_SWD = [
   { id: 'mundial_m', nombre: 'Campeonato Mundial Masculino', division: 'Masculino', color: 'from-amber-500 to-yellow-600' },
   { id: 'mundial_f', nombre: 'Campeonato Mundial Femenino', division: 'Femenino', color: 'from-pink-500 to-rose-600' },
@@ -463,9 +498,10 @@ function TarjetaLucha({ lucha, setVista }) {
 // 6. PANEL ADMIN + BOOKEO INTELIGENTE
 function VistaAdmin({ luchas, luchadores, campeones }) {
   const [pass, setPass] = useState('');
-  const [nombre, setNombre] = useState('');
-  const [manager, setManager] = useState('');
   const [division, setDivision] = useState('Masculino');
+  const [nombre, setNombre] = useState('');
+  const [nombreCustom, setNombreCustom] = useState('');
+  const [manager, setManager] = useState('');
   const [tituloSel, setTituloSel] = useState('mundial_m');
   const [campeonSel, setCampeonSel] = useState('');
 
@@ -515,9 +551,11 @@ function VistaAdmin({ luchas, luchadores, campeones }) {
 
   const agregarLuchador = async (e) => {
     e.preventDefault();
-    await addDoc(collection(db, 'luchadores'), { nombre, manager, division });
-    setNombre(''); setManager('');
-    alert('✅ Luchador inscrito en SWD.');
+    const nombreFinal = nombre === '__OTRO__' ? nombreCustom.trim() : nombre;
+    if (!nombreFinal) return alert('Selecciona o escribe el nombre del luchador.');
+    await addDoc(collection(db, 'luchadores'), { nombre: nombreFinal, manager: manager.trim(), division });
+    setNombre(''); setNombreCustom(''); setManager('');
+    alert(`✅ ${nombreFinal} inscrito en SWD.`);
   };
 
   const asignarCampeon = async (e) => {
@@ -568,17 +606,55 @@ function VistaAdmin({ luchas, luchadores, campeones }) {
         </div>
       </div>
 
-      {/* INSCRIBIR LUCHADOR */}
+      {/* INSCRIBIR LUCHADOR CON ROSTER WWE 2K26 */}
       <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
         <h2 className="text-lg font-black uppercase mb-4">➕ Inscribir Luchador al Roster</h2>
         <form onSubmit={agregarLuchador} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <input type="text" placeholder="Luchador (Ej. Penta)" value={nombre} onChange={e => setNombre(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white" required />
-          <input type="text" placeholder="Jugador (Ej. Edgar)" value={manager} onChange={e => setManager(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white" required />
-          <select value={division} onChange={e => setDivision(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white">
-            <option value="Masculino">Masculino</option>
-            <option value="Femenino">Femenino</option>
+          <select
+            value={division}
+            onChange={e => { setDivision(e.target.value); setNombre(''); setNombreCustom(''); }}
+            className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+          >
+            <option value="Masculino">División Masculina</option>
+            <option value="Femenino">División Femenina</option>
           </select>
-          <button type="submit" className="sm:col-span-3 bg-red-600 hover:bg-red-700 font-bold py-3 rounded-xl text-sm uppercase">Agregar al Roster</button>
+
+          <select
+            value={nombre}
+            onChange={e => setNombre(e.target.value)}
+            className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+            required
+          >
+            <option value="">Elegir Luchador (WWE 2K26)...</option>
+            {ROSTER_WWE2K26[division].map(w => (
+              <option key={w} value={w}>{w}</option>
+            ))}
+            <option value="__OTRO__">✏️ Otro / Luchador Creado (CAW)...</option>
+          </select>
+
+          <input
+            type="text"
+            placeholder="Jugador (Ej. Edgar)"
+            value={manager}
+            onChange={e => setManager(e.target.value)}
+            className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white"
+            required
+          />
+
+          {nombre === '__OTRO__' && (
+            <input
+              type="text"
+              placeholder="Escribe el nombre del luchador o CAW..."
+              value={nombreCustom}
+              onChange={e => setNombreCustom(e.target.value)}
+              className="sm:col-span-3 p-3 bg-zinc-950 border border-red-500/50 rounded-xl text-sm text-white"
+              required
+            />
+          )}
+
+          <button type="submit" className="sm:col-span-3 bg-red-600 hover:bg-red-700 font-bold py-3 rounded-xl text-sm uppercase">
+            Agregar al Roster
+          </button>
         </form>
       </div>
 
