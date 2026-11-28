@@ -724,4 +724,252 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
     ['Masculino', 'Femenino'].forEach(div => {
       const lista = luchadores.filter(l => l.division === div);
       for (let i = 0; i < lista.length; i++) {
-        for (let j = i + 1
+        for (let j = i + 1; j < lista.length; j++) {
+          const par = [lista[i].nombre, lista[j].nombre].sort().join(' vs ');
+          if (!enfrentamientosPrevios.has(par) && ineditos.length < 6) {
+            ineditos.push({ a: lista[i].nombre, b: lista[j].nombre, div });
+          }
+        }
+      }
+    });
+
+    return { ineditos, historias: historias.slice(0, 4) };
+  };
+
+  const { ineditos, historias } = generarBookeo();
+
+  const agregarLuchador = async (e) => {
+    e.preventDefault();
+    const nombreFinal = nombre === '__OTRO__' ? nombreCustom.trim() : nombre;
+    if (!nombreFinal) return alert('Selecciona o escribe el nombre del luchador.');
+    await addDoc(collection(db, 'luchadores'), { nombre: nombreFinal, manager: manager.trim(), division });
+    setNombre(''); setNombreCustom(''); setManager('');
+    alert(`✅ ${nombreFinal} inscrito en SWD.`);
+  };
+
+  const asignarCampeon = async (e) => {
+    e.preventDefault();
+    const lObj = luchadores.find(l => l.nombre === campeonSel);
+    await setDoc(doc(db, 'campeones', tituloSel), {
+      luchador: campeonSel,
+      manager: lObj?.manager || '',
+      defensas: 0,
+      actualizado: new Date().toISOString()
+    });
+    alert('🏆 Campeón actualizado.');
+  };
+
+  const agregarACartelera = async (e) => {
+    e.preventDefault();
+    if (!luchadorA || !luchadorB) return alert('Selecciona al menos dos luchadores.');
+    const lista = [luchadorA, luchadorB];
+    if (tipoCartelera === 'Triple Amenaza' && luchadorC) lista.push(luchadorC);
+
+    await addDoc(collection(db, 'cartelera'), {
+      evento: eventoCartelera.trim() || 'SWD Show',
+      tipo: tipoCartelera,
+      esTitular: titularCartelera,
+      tituloId: titularCartelera ? tituloCartelera : null,
+      participantes: lista,
+      creado: new Date().toISOString()
+    });
+    setLuchadorA(''); setLuchadorB(''); setLuchadorC('');
+    alert('📋 Lucha agregada a la cartelera.');
+  };
+
+  const borrarCartelera = async (id) => {
+    await deleteDoc(doc(db, 'cartelera', id));
+  };
+
+  const borrarLucha = async (id) => {
+    if (window.confirm('¿Eliminar este reporte de lucha?')) {
+      await deleteDoc(doc(db, 'luchas', id));
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* ARMAR CARTELERA */}
+      <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
+        <h2 className="text-lg font-black uppercase mb-4">📋 Programar Cartelera</h2>
+        <form onSubmit={agregarACartelera} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <input
+              type="text"
+              placeholder="Nombre del Show / PLE"
+              value={eventoCartelera}
+              onChange={e => setEventoCartelera(e.target.value)}
+              className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white"
+              required
+            />
+            <select
+              value={tipoCartelera}
+              onChange={e => setTipoCartelera(e.target.value)}
+              className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white"
+            >
+              <option value="1 vs 1">1 vs 1</option>
+              <option value="Triple Amenaza">Triple Amenaza</option>
+            </select>
+          </div>
+
+          <div className="bg-zinc-950 p-3 rounded-xl border border-zinc-800">
+            <label className="flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" checked={titularCartelera} onChange={e => setTitularCartelera(e.target.checked)} className="w-4 h-4 accent-red-600" />
+              <span className="text-xs font-bold text-amber-400">🏆 Lucha Titular</span>
+            </label>
+            {titularCartelera && (
+              <select value={tituloCartelera} onChange={e => setTituloCartelera(e.target.value)} className="w-full mt-2 p-2.5 bg-zinc-900 border border-zinc-700 rounded-lg text-xs font-bold text-white">
+                {TITULOS_SWD.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+              </select>
+            )}
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <select value={luchadorA} onChange={e => setLuchadorA(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white" required>
+              <option value="">Luchador 1...</option>
+              {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
+            </select>
+            <select value={luchadorB} onChange={e => setLuchadorB(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white" required>
+              <option value="">Luchador 2...</option>
+              {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
+            </select>
+            {tipoCartelera === 'Triple Amenaza' && (
+              <select value={luchadorC} onChange={e => setLuchadorC(e.target.value)} className="sm:col-span-2 p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white" required>
+                <option value="">Luchador 3...</option>
+                {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
+              </select>
+            )}
+          </div>
+
+          <button type="submit" className="w-full bg-red-600 hover:bg-red-700 font-bold py-3 rounded-xl text-sm uppercase">
+            Publicar en Cartelera
+          </button>
+        </form>
+
+        {cartelera.length > 0 && (
+          <div className="mt-4 pt-4 border-t border-zinc-800 space-y-2">
+            <div className="text-[10px] font-black uppercase text-zinc-400">Luchas en cartelera actual</div>
+            {cartelera.map(c => (
+              <div key={c.id} className="flex justify-between items-center bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 text-xs">
+                <span className="font-bold text-white">{(c.participantes || []).join(' vs ')} <span className="text-zinc-500">({c.evento})</span></span>
+                <button onClick={() => borrarCartelera(c.id)} className="text-red-400 hover:text-red-300 font-bold">Quitar</button>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+
+      {/* BOOKEO SUGERIDO */}
+      <div className="bg-zinc-900 p-6 rounded-2xl border border-red-900/50">
+        <h2 className="text-lg font-black uppercase text-red-400 mb-4">🎬 Bookeo Sugerido para Admins</h2>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800">
+            <h3 className="text-xs font-black uppercase text-zinc-400 mb-2">✨ Luchas Inéditas (Sin repetir)</h3>
+            {ineditos.length === 0 ? <p className="text-xs text-zinc-500">Agrega más luchadores o ya se enfrentaron todos.</p> : (
+              <ul className="space-y-1.5 text-xs">
+                {ineditos.map((c, i) => (
+                  <li key={i} className="bg-zinc-900 p-2 rounded-lg border border-zinc-800 flex justify-between">
+                    <span className="font-bold text-white">{c.a} vs {c.b}</span>
+                    <span className="text-[10px] text-zinc-500">{c.div}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800">
+            <h3 className="text-xs font-black uppercase text-amber-400 mb-2">📖 Historias / Rivalidades Sugeridas</h3>
+            {historias.length === 0 ? <p className="text-xs text-zinc-500">Reporta luchas con muchos Finishers para generar rivalidades automáticas.</p> : (
+              <ul className="space-y-2 text-xs text-zinc-300">
+                {historias.map((h, i) => <li key={i} className="bg-zinc-900 p-2 rounded-lg border border-zinc-800">{h}</li>)}
+              </ul>
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* INSCRIBIR LUCHADOR CON ROSTER WWE 2K26 */}
+      <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
+        <h2 className="text-lg font-black uppercase mb-4">➕ Inscribir Luchador al Roster</h2>
+        <form onSubmit={agregarLuchador} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <select
+            value={division}
+            onChange={e => { setDivision(e.target.value); setNombre(''); setNombreCustom(''); }}
+            className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+          >
+            <option value="Masculino">División Masculina</option>
+            <option value="Femenino">División Femenina</option>
+          </select>
+
+          <select
+            value={nombre}
+            onChange={e => setNombre(e.target.value)}
+            className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+            required
+          >
+            <option value="">Elegir Luchador (WWE 2K26)...</option>
+            {ROSTER_WWE2K26[division].map(w => (
+              <option key={w} value={w}>{w}</option>
+            ))}
+            <option value="__OTRO__">✏️ Otro / Luchador Creado (CAW)...</option>
+          </select>
+
+          <input
+            type="text"
+            placeholder="Jugador (Ej. Edgar)"
+            value={manager}
+            onChange={e => setManager(e.target.value)}
+            className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white"
+            required
+          />
+
+          {nombre === '__OTRO__' && (
+            <input
+              type="text"
+              placeholder="Escribe el nombre del luchador o CAW..."
+              value={nombreCustom}
+              onChange={e => setNombreCustom(e.target.value)}
+              className="sm:col-span-3 p-3 bg-zinc-950 border border-red-500/50 rounded-xl text-sm text-white"
+              required
+            />
+          )}
+
+          <button type="submit" className="sm:col-span-3 bg-red-600 hover:bg-red-700 font-bold py-3 rounded-xl text-sm uppercase">
+            Agregar al Roster
+          </button>
+        </form>
+      </div>
+
+      {/* ASIGNAR CAMPEÓN MANUAL */}
+      <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
+        <h2 className="text-lg font-black uppercase mb-4">🏆 Asignar Campeón Manualmente</h2>
+        <form onSubmit={asignarCampeon} className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <select value={tituloSel} onChange={e => setTituloSel(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white">
+            {TITULOS_SWD.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+          </select>
+          <select value={campeonSel} onChange={e => setCampeonSel(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white">
+            <option value="">Vacante</option>
+            {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
+          </select>
+          <button type="submit" className="sm:col-span-2 bg-amber-600 hover:bg-amber-700 font-bold py-3 rounded-xl text-sm uppercase">Guardar Campeón</button>
+        </form>
+      </div>
+
+      {/* ELIMINAR REGISTROS */}
+      <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
+        <h2 className="text-lg font-black uppercase mb-4">🗑️ Eliminar Luchas (Duplicados)</h2>
+        <div className="space-y-2 max-h-80 overflow-y-auto">
+          {[...luchas].reverse().map(m => (
+            <div key={m.id} className="flex justify-between items-center bg-zinc-950 p-3 rounded-xl border border-zinc-800 text-xs">
+              <div>
+                <div className="font-bold text-red-400">{m.evento} • {m.tipo}</div>
+                <div className="text-white font-semibold">🏆 {m.ganador} vs {(m.perdedores || []).map(p => p.nombre).join(', ')}</div>
+                <div className="text-[10px] text-zinc-500">{m.fecha ? new Date(m.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : ''}</div>
+              </div>
+              <button onClick={() => borrarLucha(m.id)} className="bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white font-bold px-3 py-1.5 rounded-lg">Eliminar</button>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
