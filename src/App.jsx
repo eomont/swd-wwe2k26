@@ -694,6 +694,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
   const [luchadorA, setLuchadorA] = useState('');
   const [luchadorB, setLuchadorB] = useState('');
   const [luchadorC, setLuchadorC] = useState('');
+  const [guardandoCartelera, setGuardandoCartelera] = useState(false);
 
   if (pass !== 'swd2026') {
     return (
@@ -763,18 +764,33 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
     e.preventDefault();
     if (!luchadorA || !luchadorB) return alert('Selecciona al menos dos luchadores.');
     const lista = [luchadorA, luchadorB];
-    if (tipoCartelera === 'Triple Amenaza' && luchadorC) lista.push(luchadorC);
+    if (tipoCartelera === 'Triple Amenaza') {
+      if (!luchadorC) return alert('Selecciona al tercer luchador.');
+      lista.push(luchadorC);
+    }
+    if (new Set(lista).size !== lista.length) {
+      return alert('No puedes poner al mismo luchador dos veces en la misma lucha.');
+    }
 
-    await addDoc(collection(db, 'cartelera'), {
-      evento: eventoCartelera.trim() || 'SWD Show',
-      tipo: tipoCartelera,
-      esTitular: titularCartelera,
-      tituloId: titularCartelera ? tituloCartelera : null,
-      participantes: lista,
-      creado: new Date().toISOString()
-    });
-    setLuchadorA(''); setLuchadorB(''); setLuchadorC('');
-    alert('📋 Lucha agregada a la cartelera.');
+    setGuardandoCartelera(true);
+    try {
+      await addDoc(collection(db, 'cartelera'), {
+        evento: eventoCartelera.trim() || 'SWD Show',
+        tipo: tipoCartelera,
+        esTitular: titularCartelera,
+        tituloId: titularCartelera ? tituloCartelera : null,
+        participantes: lista,
+        creado: new Date().toISOString()
+      });
+      setLuchadorA('');
+      setLuchadorB('');
+      setLuchadorC('');
+      alert('📋 Lucha agregada a la cartelera.');
+    } catch (err) {
+      alert('❌ No se pudo guardar en cartelera. Revisa las reglas de "cartelera" en Firestore.');
+    } finally {
+      setGuardandoCartelera(false);
+    }
   };
 
   const borrarCartelera = async (id) => {
@@ -841,8 +857,8 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
             )}
           </div>
 
-          <button type="submit" className="w-full bg-red-600 hover:bg-red-700 font-bold py-3 rounded-xl text-sm uppercase">
-            Publicar en Cartelera
+          <button type="submit" disabled={guardandoCartelera} className="w-full bg-red-600 hover:bg-red-700 disabled:opacity-60 font-bold py-3 rounded-xl text-sm uppercase">
+            {guardandoCartelera ? 'Publicando...' : 'Publicar en Cartelera'}
           </button>
         </form>
 
