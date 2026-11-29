@@ -51,11 +51,12 @@ const ROSTER_WWE2K26 = {
   ]
 };
 
-// CAMPEONATOS OFICIALES SWD + ESTILO METÁLICO SOBRIO + SLUG DE CINTURÓN
+// CAMPEONATOS OFICIALES SWD + ESTILO METÁLICO SOBRIO + RUTAS DE CINTURÓN
 const TITULOS_SWD = [
   {
     id: 'world_heavyweight',
     slug: 'world-heavyweight',
+    archivoLargo: 'swd-world-heavyweight-championship',
     nombre: 'SWD World Heavyweight Championship',
     division: 'Masculino',
     color: 'from-amber-950 via-yellow-950/80 to-zinc-900 border-b border-amber-700/40',
@@ -65,6 +66,7 @@ const TITULOS_SWD = [
   {
     id: 'womens_world',
     slug: 'womens-world',
+    archivoLargo: 'swd-womens-world-championship',
     nombre: "SWD Women's World Championship",
     division: 'Femenino',
     color: 'from-amber-950 via-yellow-950/80 to-zinc-900 border-b border-amber-700/40',
@@ -74,6 +76,7 @@ const TITULOS_SWD = [
   {
     id: 'intercontinental',
     slug: 'intercontinental',
+    archivoLargo: 'swd-intercontinental-championship',
     nombre: 'SWD Intercontinental Championship',
     division: 'Abierto',
     color: 'from-zinc-700/90 via-zinc-800 to-zinc-900 border-b border-zinc-500/30',
@@ -83,6 +86,7 @@ const TITULOS_SWD = [
   {
     id: 'united_states',
     slug: 'united-states',
+    archivoLargo: 'swd-united-states-championship',
     nombre: 'SWD United States Championship',
     division: 'Abierto',
     color: 'from-zinc-700/90 via-zinc-800 to-zinc-900 border-b border-zinc-500/30',
@@ -92,6 +96,7 @@ const TITULOS_SWD = [
   {
     id: 'tag_team',
     slug: 'tag-team',
+    archivoLargo: 'swd-tag-team-championship',
     nombre: 'SWD Tag Team Championship',
     division: 'Parejas',
     color: 'from-red-950 via-stone-900 to-zinc-900 border-b border-red-800/40',
@@ -100,20 +105,31 @@ const TITULOS_SWD = [
   }
 ];
 
-function CinturonCampeonato({ tituloId, className = 'h-12 w-24' }) {
-  const [extIdx, setExtIdx] = useState(0);
+function CinturonCampeonato({ tituloId, className = 'h-14 w-24' }) {
+  const [candidatoIdx, setCandidatoIdx] = useState(0);
   const [sinImagen, setSinImagen] = useState(false);
 
   const tituloObj = TITULOS_SWD.find(t => t.id === tituloId);
-  const slug = tituloObj?.slug || tituloId;
-  const extensiones = ['jpg', 'jpeg', 'png', 'webp'];
+
+  const candidatosSrc = React.useMemo(() => {
+    if (!tituloObj) return [];
+    const bases = [tituloObj.slug, tituloObj.archivoLargo].filter(Boolean);
+    const exts = ['jpeg', 'jpg', 'png', 'webp'];
+    const lista = [];
+    bases.forEach(base => {
+      exts.forEach(ext => {
+        lista.push(`/belts/${base}.${ext}`);
+      });
+    });
+    return lista;
+  }, [tituloObj]);
 
   useEffect(() => {
-    setExtIdx(0);
+    setCandidatoIdx(0);
     setSinImagen(false);
   }, [tituloId]);
 
-  if (!tituloObj || sinImagen) {
+  if (!tituloObj || sinImagen || candidatoIdx >= candidatosSrc.length) {
     return (
       <div className={`${className} rounded-xl bg-zinc-950/90 border border-zinc-800 flex items-center justify-center text-lg select-none`}>
         🏆
@@ -123,16 +139,16 @@ function CinturonCampeonato({ tituloId, className = 'h-12 w-24' }) {
 
   return (
     <img
-      src={`/belts/${slug}.${extensiones[extIdx]}`}
+      src={candidatosSrc[candidatoIdx]}
       alt={tituloObj.nombre}
       onError={() => {
-        if (extIdx + 1 < extensiones.length) {
-          setExtIdx(extIdx + 1);
+        if (candidatoIdx + 1 < candidatosSrc.length) {
+          setCandidatoIdx(candidatoIdx + 1);
         } else {
           setSinImagen(true);
         }
       }}
-      className={`${className} object-contain rounded-xl bg-black/70 border border-zinc-700/60 p-1 select-none`}
+      className={`${className} object-contain rounded-xl bg-black/80 border border-zinc-700/60 p-1 select-none`}
     />
   );
 }
@@ -332,7 +348,7 @@ export default function App() {
   );
 }
 
-// 1. VISTA CAMPEONES
+// 1. VISTA CAMPEONES (ACOMODADA PARA NO CORTAR NOMBRES NI TÍTULOS EN MÓVIL)
 function VistaCampeones({ campeones, luchadores }) {
   return (
     <div className="space-y-4">
@@ -345,29 +361,47 @@ function VistaCampeones({ campeones, luchadores }) {
           const luchadorObj = luchadores.find(l => l.nombre === data?.luchador);
           return (
             <div key={titulo.id} className="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden shadow-xl flex flex-col">
-              <div className={`bg-gradient-to-r ${titulo.color} px-4 py-2.5 flex justify-between items-center gap-2`}>
-                <span className="font-black text-xs uppercase tracking-wider text-zinc-100 drop-shadow truncate">{titulo.nombre}</span>
-                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full flex-shrink-0 ${titulo.badgeClass}`}>{titulo.division}</span>
+              <div className={`bg-gradient-to-r ${titulo.color} px-4 py-3 flex justify-between items-start gap-2`}>
+                <span className="font-black text-xs uppercase tracking-wider text-zinc-100 drop-shadow leading-snug">
+                  {titulo.nombre}
+                </span>
+                <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full flex-shrink-0 ${titulo.badgeClass}`}>
+                  {titulo.division}
+                </span>
               </div>
-              <div className="p-4 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <CinturonCampeonato tituloId={titulo.id} className="w-24 h-14 flex-shrink-0" />
-                  {data?.luchador && (
-                    <RenderLuchador nombre={data.luchador} className="w-16 h-16 flex-shrink-0" />
-                  )}
-                  <div className="min-w-0">
-                    <div className="text-lg font-black text-white truncate">
-                      {data?.luchador || 'Vacante'}
+
+              <div className="p-4 space-y-3.5">
+                <div className="flex items-center justify-between gap-3">
+                  <CinturonCampeonato tituloId={titulo.id} className="w-28 h-16 flex-shrink-0" />
+                  {data?.luchador ? (
+                    <div className="text-right bg-zinc-950 px-3.5 py-2 rounded-xl border border-zinc-800 flex-shrink-0">
+                      <div className="text-[9px] text-zinc-500 font-bold uppercase">Defensas</div>
+                      <div className={`text-lg font-black leading-tight ${titulo.defensasClass}`}>
+                        {data.defensas || 0}
+                      </div>
                     </div>
-                    <div className="text-xs text-zinc-400 font-semibold truncate mt-0.5">
-                      {data?.luchador ? `Jugador: ${luchadorObj?.manager || data?.manager || 'Sin asignar'}` : 'Disponible en próximo evento'}
+                  ) : (
+                    <span className="text-[11px] text-zinc-400 font-semibold text-right">
+                      Disponible en próximo evento
+                    </span>
+                  )}
+                </div>
+
+                {data?.luchador ? (
+                  <div className="flex items-center gap-3.5 bg-zinc-950/75 p-3 rounded-2xl border border-zinc-800/80">
+                    <RenderLuchador nombre={data.luchador} className="w-16 h-16 flex-shrink-0" />
+                    <div className="min-w-0 flex-1">
+                      <div className="text-base font-black text-white leading-snug break-words">
+                        {data.luchador}
+                      </div>
+                      <div className="text-xs text-zinc-400 font-semibold mt-1 break-words">
+                        Jugador: <span className="text-zinc-200">{luchadorObj?.manager || data?.manager || 'Sin asignar'}</span>
+                      </div>
                     </div>
                   </div>
-                </div>
-                {data?.luchador && (
-                  <div className="text-right bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 flex-shrink-0">
-                    <div className="text-[9px] text-zinc-500 font-bold uppercase">Defensas</div>
-                    <div className={`text-lg font-black ${titulo.defensasClass}`}>{data.defensas || 0}</div>
+                ) : (
+                  <div className="bg-zinc-950/60 px-3.5 py-3 rounded-2xl border border-zinc-800/70">
+                    <div className="text-base font-black text-zinc-200">Vacante</div>
                   </div>
                 )}
               </div>
@@ -379,7 +413,7 @@ function VistaCampeones({ campeones, luchadores }) {
   );
 }
 
-// 1B. VISTA CARTELERA
+// 1B. VISTA CARTELERA (ALTA RESOLUCIÓN DINÁMICA + ESPACIADO SIN RECORTES)
 function VistaCartelera({ cartelera, luchadores, shows }) {
   const cardRef = useRef(null);
 
@@ -396,18 +430,29 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
 
   const compartirCartelera = async () => {
     if (!cardRef.current) return;
-    const canvas = await html2canvas(cardRef.current, { useCORS: true, backgroundColor: '#09090b', scale: 2 });
+    const altoElemento = cardRef.current.scrollHeight || 1000;
+    const escalaSegura = Math.min(3, Math.max(1.5, 4500 / altoElemento));
+
+    const canvas = await html2canvas(cardRef.current, {
+      useCORS: true,
+      allowTaint: true,
+      backgroundColor: '#09090b',
+      scale: escalaSegura,
+      scrollY: -window.scrollY
+    });
+
     canvas.toBlob(async (blob) => {
+      if (!blob) return;
       const file = new File([blob], 'cartelera_swd.png', { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try { await navigator.share({ title: 'Cartelera Oficial SWD', files: [file] }); } catch {}
       } else {
         const link = document.createElement('a');
         link.download = 'cartelera_swd.png';
-        link.href = canvas.toDataURL();
+        link.href = canvas.toDataURL('image/png', 1.0);
         link.click();
       }
-    });
+    }, 'image/png', 1.0);
   };
 
   const buscarManager = (nombreLuchador) =>
@@ -418,9 +463,9 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
       <div ref={cardRef} className="bg-gradient-to-b from-zinc-900 via-zinc-950 to-black rounded-3xl border border-red-900/50 p-5 sm:p-6 shadow-2xl space-y-5">
         <div className="text-center border-b border-zinc-800 pb-4 flex flex-col items-center">
           <LogoLigaSWD className="h-20 w-auto mx-auto mb-1" />
-          <h2 className="text-xl font-black uppercase tracking-tight text-white">📋 Cartelera Oficial</h2>
+          <h2 className="text-xl font-black uppercase tracking-tight text-white leading-snug">📋 Cartelera Oficial</h2>
           {showActivo && (
-            <span className="mt-1.5 text-xs font-black text-red-400 uppercase tracking-wider">
+            <span className="mt-1.5 text-xs font-black text-red-400 uppercase tracking-wider leading-snug">
               {showActivo.nombre}
             </span>
           )}
@@ -439,18 +484,18 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
               return (
                 <div key={item.id || idx} className="bg-zinc-900/95 rounded-2xl border border-zinc-800 p-4 shadow-lg">
                   <div className="flex flex-wrap justify-between items-center gap-2 border-b border-zinc-800 pb-2.5 mb-4">
-                    <span className="text-xs font-black text-red-400 uppercase tracking-wider">
+                    <span className="text-xs font-black text-red-400 uppercase tracking-wider leading-snug">
                       {item.evento || 'Próximo Show'}
                     </span>
-                    <span className="text-[10px] font-bold bg-zinc-800 text-zinc-300 px-2.5 py-0.5 rounded-full">
+                    <span className="text-[10px] font-bold bg-zinc-800 text-zinc-200 px-2.5 py-1 rounded-full leading-none">
                       {item.tipo || '1 vs 1'}
                     </span>
                   </div>
 
                   {item.esTitular && (
-                    <div className="mb-4 bg-zinc-950/90 border border-amber-500/40 px-3 py-2 rounded-xl flex items-center justify-center gap-3">
-                      <CinturonCampeonato tituloId={item.tituloId} className="w-16 h-10 flex-shrink-0" />
-                      <span className="text-amber-300 text-[11px] font-black uppercase tracking-wide">
+                    <div className="mb-4 bg-zinc-950/90 border border-amber-500/40 px-3.5 py-2.5 rounded-xl flex items-center justify-center gap-3">
+                      <CinturonCampeonato tituloId={item.tituloId} className="w-20 h-12 flex-shrink-0" />
+                      <span className="text-amber-300 text-[11px] font-black uppercase tracking-wide leading-snug">
                         🏆 Lucha Titular • {tituloObj?.nombre || 'Campeonato'}
                       </span>
                     </div>
@@ -459,19 +504,19 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-center">
                     {participantes.map((nombreLuchador, pIdx) => (
                       <React.Fragment key={pIdx}>
-                        <div className="flex items-center gap-3 bg-zinc-950/80 p-3 rounded-2xl border border-zinc-800/90">
+                        <div className="flex items-center gap-3.5 bg-zinc-950/85 px-3.5 py-3.5 rounded-2xl border border-zinc-800/90">
                           <RenderLuchador nombre={nombreLuchador} className="w-20 h-20 flex-shrink-0" />
-                          <div className="min-w-0">
-                            <div className="text-base font-black text-white leading-tight break-words">
+                          <div className="min-w-0 flex-1 py-0.5">
+                            <div className="text-base font-black text-white leading-snug break-words">
                               {nombreLuchador}
                             </div>
-                            <div className="text-xs font-semibold text-red-400 truncate mt-1">
-                              Jugador: {buscarManager(nombreLuchador)}
+                            <div className="text-xs font-semibold text-red-400 leading-snug break-words mt-1">
+                              Jugador: <span className="text-zinc-200">{buscarManager(nombreLuchador)}</span>
                             </div>
                           </div>
                         </div>
                         {pIdx === 0 && participantes.length === 2 && (
-                          <div className="sm:hidden text-center font-black text-xs tracking-[0.25em] text-zinc-500 uppercase">
+                          <div className="sm:hidden text-center font-black text-xs tracking-[0.25em] text-zinc-500 uppercase py-0.5">
                             VS
                           </div>
                         )}
@@ -1026,18 +1071,27 @@ function TarjetaLucha({ lucha, setVista }) {
   const ganadores = lucha.ganadores && lucha.ganadores.length > 0 ? lucha.ganadores : (lucha.ganador ? [lucha.ganador] : []);
 
   const compartir = async () => {
-    const canvas = await html2canvas(ref.current, { useCORS: true, backgroundColor: '#09090b', scale: 2 });
+    const altoElemento = ref.current?.scrollHeight || 900;
+    const escalaSegura = Math.min(3, Math.max(1.5, 4500 / altoElemento));
+    const canvas = await html2canvas(ref.current, {
+      useCORS: true,
+      allowTaint: true,
+      backgroundColor: '#09090b',
+      scale: escalaSegura,
+      scrollY: -window.scrollY
+    });
     canvas.toBlob(async (blob) => {
+      if (!blob) return;
       const file = new File([blob], 'resultado_swd.png', { type: 'image/png' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) {
         try { await navigator.share({ title: `SWD: ${lucha.evento}`, files: [file] }); } catch {}
       } else {
         const link = document.createElement('a');
         link.download = 'resultado_swd.png';
-        link.href = canvas.toDataURL();
+        link.href = canvas.toDataURL('image/png', 1.0);
         link.click();
       }
-    });
+    }, 'image/png', 1.0);
   };
 
   return (
@@ -1045,14 +1099,14 @@ function TarjetaLucha({ lucha, setVista }) {
       <div ref={ref} className="w-full max-w-sm bg-gradient-to-b from-zinc-900 via-zinc-950 to-black text-white p-6 rounded-3xl border-2 border-red-600/60 shadow-2xl">
         <div className="text-center mb-4 flex flex-col items-center">
           <LogoLigaSWD className="h-14 w-auto mx-auto mb-1" />
-          <div className="text-lg font-black uppercase mt-1">{lucha.evento}</div>
+          <div className="text-lg font-black uppercase mt-1 leading-snug">{lucha.evento}</div>
           <div className="text-[10px] text-zinc-400 font-bold uppercase">{lucha.tipo} • Victoria vía Pinfall</div>
         </div>
 
         {lucha.esTitular && (
           <div className="bg-zinc-950/90 border border-amber-500/40 px-3 py-2 rounded-xl mb-4 flex flex-col items-center gap-1.5">
             <CinturonCampeonato tituloId={lucha.tituloId} className="w-24 h-12" />
-            <span className="text-amber-300 text-[10px] font-black text-center uppercase">
+            <span className="text-amber-300 text-[10px] font-black text-center uppercase leading-snug">
               🏆 Lucha Titular • {tituloObj?.nombre}
             </span>
           </div>
@@ -1069,7 +1123,7 @@ function TarjetaLucha({ lucha, setVista }) {
             return (
               <div key={gIdx} className="flex flex-col items-center text-center border-t first:border-t-0 border-emerald-800/30 pt-2 first:pt-0">
                 <RenderLuchador nombre={gNombre} className="w-16 h-16 mb-1.5" />
-                <div className="text-xl font-black text-white leading-tight">{gNombre}</div>
+                <div className="text-xl font-black text-white leading-snug">{gNombre}</div>
                 <div className="text-xs font-bold text-amber-400 mt-0.5">⚡ {finG} Finishers</div>
               </div>
             );
@@ -1081,7 +1135,7 @@ function TarjetaLucha({ lucha, setVista }) {
             <div key={i} className="bg-zinc-900/90 border border-zinc-800 px-3 py-2 rounded-xl flex justify-between items-center text-xs">
               <div className="flex items-center gap-2">
                 <RenderLuchador nombre={p.nombre} className="w-8 h-8" />
-                <span className="text-zinc-300 font-bold">❌ {p.nombre}</span>
+                <span className="text-zinc-300 font-bold leading-snug">❌ {p.nombre}</span>
               </div>
               <span className="text-zinc-500 font-bold">⚡ {p.finishers} Fin.</span>
             </div>
@@ -1108,7 +1162,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [reportesActivosNuevo, setReportesActivosNuevo] = useState(true);
   const [avisoShowRepetido, setAvisoShowRepetido] = useState(false);
 
-  // Estado para modificar un show existente
   const [editShowId, setEditShowId] = useState(null);
   const [editNombreShow, setEditNombreShow] = useState('');
   const [editFechaInicio, setEditFechaInicio] = useState('');
