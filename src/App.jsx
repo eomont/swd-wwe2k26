@@ -52,11 +52,46 @@ const ROSTER_WWE2K26 = {
 };
 
 const TITULOS_SWD = [
-  { id: 'mundial_m', nombre: 'Campeonato Mundial Masculino', division: 'Masculino', color: 'from-amber-500 to-yellow-600' },
-  { id: 'mundial_f', nombre: 'Campeonato Mundial Femenino', division: 'Femenino', color: 'from-pink-500 to-rose-600' },
-  { id: 'ic_m', nombre: 'Intercontinental Masculino', division: 'Masculino', color: 'from-sky-500 to-blue-600' },
-  { id: 'ic_f', nombre: 'Intercontinental Femenino', division: 'Femenino', color: 'from-purple-500 to-fuchsia-600' },
-  { id: 'extremo', nombre: 'Campeonato de Lucha Extrema', division: 'Abierto', color: 'from-red-600 to-orange-600' }
+  {
+    id: 'mundial_m',
+    nombre: 'Campeonato Mundial Masculino',
+    division: 'Masculino',
+    color: 'from-amber-950 via-yellow-950/80 to-zinc-900 border-b border-amber-700/40',
+    badgeClass: 'bg-zinc-950/70 text-amber-200/90 border border-amber-700/30',
+    defensasClass: 'text-amber-300'
+  },
+  {
+    id: 'mundial_f',
+    nombre: 'Campeonato Mundial Femenino',
+    division: 'Femenino',
+    color: 'from-amber-950 via-yellow-950/80 to-zinc-900 border-b border-amber-700/40',
+    badgeClass: 'bg-zinc-950/70 text-amber-200/90 border border-amber-700/30',
+    defensasClass: 'text-amber-300'
+  },
+  {
+    id: 'ic_m',
+    nombre: 'Intercontinental Masculino',
+    division: 'Masculino',
+    color: 'from-zinc-700/90 via-zinc-800 to-zinc-900 border-b border-zinc-500/30',
+    badgeClass: 'bg-zinc-950/70 text-zinc-200 border border-zinc-600/40',
+    defensasClass: 'text-zinc-200'
+  },
+  {
+    id: 'ic_f',
+    nombre: 'Intercontinental Femenino',
+    division: 'Femenino',
+    color: 'from-zinc-700/90 via-zinc-800 to-zinc-900 border-b border-zinc-500/30',
+    badgeClass: 'bg-zinc-950/70 text-zinc-200 border border-zinc-600/40',
+    defensasClass: 'text-zinc-200'
+  },
+  {
+    id: 'extremo',
+    nombre: 'Campeonato de Lucha Extrema',
+    division: 'Abierto',
+    color: 'from-red-950 via-stone-900 to-zinc-900 border-b border-red-800/40',
+    badgeClass: 'bg-zinc-950/70 text-red-200/90 border border-red-800/40',
+    defensasClass: 'text-red-300'
+  }
 ];
 
 // Logo oficial de la liga con respaldo automático entre extensiones
@@ -213,8 +248,8 @@ function VistaCampeones({ campeones, luchadores }) {
           return (
             <div key={titulo.id} className="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden shadow-xl flex flex-col">
               <div className={`bg-gradient-to-r ${titulo.color} px-4 py-2.5 flex justify-between items-center`}>
-                <span className="font-black text-xs uppercase tracking-wider text-white drop-shadow">{titulo.nombre}</span>
-                <span className="text-[10px] font-bold bg-black/30 px-2 py-0.5 rounded-full text-white">{titulo.division}</span>
+                <span className="font-black text-xs uppercase tracking-wider text-zinc-100 drop-shadow">{titulo.nombre}</span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${titulo.badgeClass}`}>{titulo.division}</span>
               </div>
               <div className="p-4 flex items-center justify-between gap-3">
                 <div className="flex items-center gap-3 min-w-0">
@@ -237,7 +272,7 @@ function VistaCampeones({ campeones, luchadores }) {
                 {data?.luchador && (
                   <div className="text-right bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 flex-shrink-0">
                     <div className="text-[9px] text-zinc-500 font-bold uppercase">Defensas</div>
-                    <div className="text-lg font-black text-amber-400">{data.defensas || 0}</div>
+                    <div className={`text-lg font-black ${titulo.defensasClass}`}>{data.defensas || 0}</div>
                   </div>
                 )}
               </div>
