@@ -213,7 +213,13 @@ function RenderLuchador({ nombre, className = 'w-24 h-24' }) {
   );
 }
 
-// Helper para calcular estadísticas de cada luchador (sin puntos extra por lucha titular; Tag Team 2vs2 = 4 pts por ganador)
+function normalizarUrl(url = '') {
+  const limpio = url.trim();
+  if (!limpio) return '';
+  if (/^https?:\/\//i.test(limpio)) return limpio;
+  return `https://${limpio}`;
+}
+
 function calcularEstadisticasLuchadores(luchas, luchadores) {
   return luchadores.map(l => {
     let pts = 0, w = 0, d = 0, finishers = 0;
@@ -232,7 +238,7 @@ function calcularEstadisticasLuchadores(luchas, luchadores) {
         finishers += finGanador;
 
         if (m.tipo === '1 vs 1') pts += 3;
-        else pts += 4; // Triple Amenaza, Fatal 4-Way y Tag Team 2vs2 dan 4 pts por ganador
+        else pts += 4;
 
         historial.push({
           ...m,
@@ -302,10 +308,10 @@ export default function App() {
 
           <nav className="flex flex-wrap justify-center gap-1.5 bg-zinc-900/90 p-2 rounded-2xl mx-auto max-w-4xl border border-zinc-800">
             <button onClick={() => setVista('campeones')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'campeones' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>🏆 Títulos</button>
-            <button onClick={() => setVista('cartelera')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'cartelera' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>📋 Cartelera</button>
             <button onClick={() => setVista('roster')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'roster' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>👥 Roster</button>
             <button onClick={() => setVista('ranking')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'ranking' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>📊 Ranking</button>
-            <button onClick={() => setVista('resultados')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'resultados' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>🔥 Shows</button>
+            <button onClick={() => setVista('cartelera')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'cartelera' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>📋 Cartelera</button>
+            <button onClick={() => setVista('resultados')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'resultados' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>🔥 Resultados</button>
             <button onClick={() => setVista('reportar')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'reportar' || vista === 'tarjeta' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>📝 Reportar</button>
             <button onClick={() => setVista('admin')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'admin' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>⚙️ Admin</button>
           </nav>
@@ -314,10 +320,10 @@ export default function App() {
 
       <main className="max-w-4xl mx-auto px-3 md:px-4">
         {vista === 'campeones' && <VistaCampeones campeones={campeones} luchadores={luchadores} />}
-        {vista === 'cartelera' && <VistaCartelera cartelera={cartelera} luchadores={luchadores} />}
         {vista === 'roster' && <VistaRoster luchas={luchas} luchadores={luchadores} />}
         {vista === 'ranking' && <VistaRanking luchas={luchas} luchadores={luchadores} />}
-        {vista === 'resultados' && <VistaResultados luchas={luchas} />}
+        {vista === 'cartelera' && <VistaCartelera cartelera={cartelera} luchadores={luchadores} shows={shows} />}
+        {vista === 'resultados' && <VistaResultados luchas={luchas} shows={shows} />}
         {vista === 'reportar' && <VistaReportar luchadores={luchadores} campeones={campeones} shows={shows} setVista={setVista} setLuchaReciente={setLuchaReciente} />}
         {vista === 'tarjeta' && <TarjetaLucha lucha={luchaReciente} setVista={setVista} />}
         {vista === 'admin' && <VistaAdmin luchas={luchas} luchadores={luchadores} campeones={campeones} cartelera={cartelera} shows={shows} />}
@@ -373,9 +379,20 @@ function VistaCampeones({ campeones, luchadores }) {
   );
 }
 
-// 1B. VISTA CARTELERA (MATCH CARD)
-function VistaCartelera({ cartelera, luchadores }) {
+// 1B. VISTA CARTELERA (SIEMPRE MUESTRA LA CARTELERA MÁS RECIENTE O HABILITADA)
+function VistaCartelera({ cartelera, luchadores, shows }) {
   const cardRef = useRef(null);
+
+  const showActivo =
+    shows.find(s => s.reportesHabilitados !== false) ||
+    shows[0] ||
+    null;
+
+  const carteleraFiltrada = showActivo
+    ? cartelera.filter(item => item.evento === showActivo.nombre)
+    : cartelera;
+
+  const listaCartelera = carteleraFiltrada.length > 0 ? carteleraFiltrada : cartelera;
 
   const compartirCartelera = async () => {
     if (!cardRef.current) return;
@@ -402,15 +419,20 @@ function VistaCartelera({ cartelera, luchadores }) {
         <div className="text-center border-b border-zinc-800 pb-4 flex flex-col items-center">
           <LogoLigaSWD className="h-20 w-auto mx-auto mb-1" />
           <h2 className="text-xl font-black uppercase tracking-tight text-white">📋 Cartelera Oficial</h2>
+          {showActivo && (
+            <span className="mt-1.5 text-xs font-black text-red-400 uppercase tracking-wider">
+              {showActivo.nombre}
+            </span>
+          )}
         </div>
 
-        {cartelera.length === 0 ? (
+        {listaCartelera.length === 0 ? (
           <div className="py-10 text-center text-zinc-400 text-sm">
             Aún no hay luchas programadas en la cartelera. Los admins pueden agregarlas desde la pestaña <span className="text-white font-bold">⚙️ Admin</span>.
           </div>
         ) : (
           <div className="space-y-4">
-            {cartelera.map((item, idx) => {
+            {listaCartelera.map((item, idx) => {
               const participantes = item.participantes || [];
               const tituloObj = TITULOS_SWD.find(t => t.id === item.tituloId);
 
@@ -463,7 +485,7 @@ function VistaCartelera({ cartelera, luchadores }) {
         )}
       </div>
 
-      {cartelera.length > 0 && (
+      {listaCartelera.length > 0 && (
         <div className="flex justify-center">
           <button
             onClick={compartirCartelera}
@@ -477,7 +499,7 @@ function VistaCartelera({ cartelera, luchadores }) {
   );
 }
 
-// 1C. VISTA ROSTER ACTUAL (ORDEN ALFABÉTICO POR LUCHADOR, DIVIDIDO EN MASCULINO Y FEMENINO)
+// 1C. VISTA ROSTER ACTUAL
 function VistaRoster({ luchas, luchadores }) {
   const stats = calcularEstadisticasLuchadores(luchas, luchadores);
 
@@ -650,24 +672,47 @@ function VistaRanking({ luchas, luchadores }) {
   );
 }
 
-// 3. VISTA RESULTADOS
-function VistaResultados({ luchas }) {
-  const ordenadas = [...luchas].sort((a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0));
+// 3. VISTA RESULTADOS (DEL SHOW MÁS RECIENTE HACIA ATRÁS + BOTÓN "VER MATCH")
+function VistaResultados({ luchas, shows }) {
+  const ordenShows = new Map();
+  shows.forEach((s, idx) => {
+    ordenShows.set(s.nombre, idx);
+  });
+
+  const ordenadas = [...luchas].sort((a, b) => {
+    const idxA = ordenShows.has(a.evento) ? ordenShows.get(a.evento) : 9999;
+    const idxB = ordenShows.has(b.evento) ? ordenShows.get(b.evento) : 9999;
+    if (idxA !== idxB) return idxA - idxB;
+    return new Date(b.fecha || 0) - new Date(a.fecha || 0);
+  });
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-black uppercase text-center mb-4">🔥 Resultados de Shows</h2>
+      <h2 className="text-xl font-black uppercase text-center mb-4">🔥 Resultados</h2>
       {ordenadas.length === 0 ? (
         <div className="bg-zinc-900 rounded-2xl p-8 text-center text-zinc-500 border border-zinc-800">No hay luchas reportadas aún.</div>
       ) : ordenadas.map(m => {
         const tituloObj = TITULOS_SWD.find(t => t.id === m.tituloId);
         const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
+        const linkMatch = normalizarUrl(m.linkLucha || '');
 
         return (
           <div key={m.id} className="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 shadow-lg">
-            <div className="flex justify-between items-center border-b border-zinc-800 pb-2 mb-3">
+            <div className="flex flex-wrap justify-between items-center gap-2 border-b border-zinc-800 pb-2 mb-3">
               <span className="text-xs font-black text-red-400 uppercase tracking-wider">{m.evento}</span>
-              <span className="text-[10px] font-bold bg-zinc-800 text-zinc-300 px-2.5 py-0.5 rounded-full">{m.tipo} • Pinfall</span>
+              <div className="flex items-center gap-2">
+                {linkMatch && (
+                  <a
+                    href={linkMatch}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="bg-red-600 hover:bg-red-700 text-white text-[10px] font-black uppercase px-3 py-1 rounded-full transition-colors"
+                  >
+                    Ver match
+                  </a>
+                )}
+                <span className="text-[10px] font-bold bg-zinc-800 text-zinc-300 px-2.5 py-0.5 rounded-full">{m.tipo} • Pinfall</span>
+              </div>
             </div>
             {m.esTitular && (
               <div className="mb-3 bg-zinc-950/90 border border-amber-500/30 px-3 py-1.5 rounded-xl flex items-center justify-center gap-2.5">
@@ -709,7 +754,7 @@ function VistaResultados({ luchas }) {
   );
 }
 
-// 4. VISTA REPORTAR LUCHA (SOLO SHOWS HABILITADOS + TAG TEAM 2VS2 + SIN PUNTOS EXTRA POR TITULAR)
+// 4. VISTA REPORTAR LUCHA
 function VistaReportar({ luchadores, campeones, shows, setVista, setLuchaReciente }) {
   const showsHabilitados = shows.filter(s => s.reportesHabilitados !== false);
 
@@ -717,6 +762,7 @@ function VistaReportar({ luchadores, campeones, shows, setVista, setLuchaRecient
   const [tipo, setTipo] = useState('1 vs 1');
   const [esTitular, setEsTitular] = useState(false);
   const [tituloId, setTituloId] = useState('world_heavyweight');
+  const [linkLucha, setLinkLucha] = useState('');
 
   const [ganadores, setGanadores] = useState(['']);
   const [finishersGanadores, setFinishersGanadores] = useState([1]);
@@ -790,6 +836,7 @@ function VistaReportar({ luchadores, campeones, shows, setVista, setLuchaRecient
       tipo,
       esTitular,
       tituloId: esTitular ? tituloId : null,
+      linkLucha: linkLucha.trim(),
       ganador: ganadores[0],
       ganadores,
       finishersGanador: parseInt(finishersGanadores[0] ?? 1),
@@ -800,7 +847,6 @@ function VistaReportar({ luchadores, campeones, shows, setVista, setLuchaRecient
 
     await addDoc(collection(db, 'luchas'), nuevaLucha);
 
-    // Actualizar campeón si fue lucha titular (sin sumar puntos extra por ser titular)
     if (esTitular && tituloId) {
       const actual = campeones[tituloId];
       const campeonPrincipal = ganadores.join(' y ');
@@ -862,7 +908,7 @@ function VistaReportar({ luchadores, campeones, shows, setVista, setLuchaRecient
         <div className="bg-zinc-950 p-3.5 rounded-xl border border-zinc-800 space-y-3">
           <label className="flex items-center gap-2 cursor-pointer">
             <input type="checkbox" checked={esTitular} onChange={e => setEsTitular(e.target.checked)} className="w-4 h-4 accent-red-600" />
-            <span className="text-sm font-bold text-amber-400">🏆 ¿Fue lucha titular por campeonato? (Sin puntos extra)</span>
+            <span className="text-sm font-bold text-amber-400">🏆 ¿Fue lucha titular por campeonato?</span>
           </label>
           {esTitular && (
             <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
@@ -925,6 +971,17 @@ function VistaReportar({ luchadores, campeones, shows, setVista, setLuchaRecient
               </div>
             </div>
           ))}
+        </div>
+
+        <div>
+          <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Link para ver la lucha (Opcional)</label>
+          <input
+            type="url"
+            placeholder="https://..."
+            value={linkLucha}
+            onChange={e => setLinkLucha(e.target.value)}
+            className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white outline-none focus:border-red-500"
+          />
         </div>
 
         <button type="submit" className="w-full bg-red-600 hover:bg-red-700 text-white font-black uppercase py-4 rounded-xl shadow-lg shadow-red-600/30 transition-all">
@@ -1015,11 +1072,10 @@ function TarjetaLucha({ lucha, setVista }) {
   );
 }
 
-// 6. PANEL ADMIN: CREAR SHOW + CARTELERA + CAMBIAR LUCHADOR + BOOKEO + ROSTER + CAMPEONES
+// 6. PANEL ADMIN
 function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [pass, setPass] = useState('');
 
-  // --- CREAR SHOW CON CONSECUTIVO AUTOMÁTICO ---
   const siguienteNumeroShow = shows.length + 1;
   const [nombreShow, setNombreShow] = useState(`SWD Show #${siguienteNumeroShow}`);
   const [fechaInicio, setFechaInicio] = useState('');
@@ -1031,7 +1087,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     setNombreShow(`SWD Show #${shows.length + 1}`);
   }, [shows.length]);
 
-  // --- PROGRAMAR CARTELERA (POR DEFECTO SHOW MÁS RECIENTE) ---
   const showMasReciente = shows.length > 0 ? shows[0].nombre : 'SWD Show #1';
   const [eventoCartelera, setEventoCartelera] = useState(showMasReciente);
   const [tipoCartelera, setTipoCartelera] = useState('1 vs 1');
@@ -1049,19 +1104,16 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     }
   }, [shows]);
 
-  // --- INSCRIBIR LUCHADOR ---
   const [division, setDivision] = useState('Masculino');
   const [nombre, setNombre] = useState('');
   const [nombreCustom, setNombreCustom] = useState('');
   const [manager, setManager] = useState('');
 
-  // --- CAMBIAR LUCHADOR DE JUGADOR ---
   const [jugadorCambioId, setJugadorCambioId] = useState('');
   const [nuevoLuchadorSel, setNuevoLuchadorSel] = useState('');
   const [nuevoLuchadorCustom, setNuevoLuchadorCustom] = useState('');
   const [avisoLuchadorAsignado, setAvisoLuchadorAsignado] = useState(false);
 
-  // --- ASIGNAR CAMPEÓN ---
   const [tituloSel, setTituloSel] = useState('world_heavyweight');
   const [campeonSel, setCampeonSel] = useState('');
 
@@ -1367,7 +1419,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
         )}
       </div>
 
-      {/* 2. PROGRAMAR CARTELERA (POR DEFECTO EL SHOW MÁS RECIENTE) */}
+      {/* 2. PROGRAMAR CARTELERA */}
       <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
         <h2 className="text-lg font-black uppercase mb-4">📋 Programar Cartelera</h2>
         <form onSubmit={agregarACartelera} className="space-y-3">
