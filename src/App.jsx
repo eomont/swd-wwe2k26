@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react';
 import html2canvas from 'html2canvas';
 import { initializeApp } from 'firebase/app';
-import { getFirestore, collection, addDoc, deleteDoc, doc, setDoc, onSnapshot } from 'firebase/firestore';
+import { getFirestore, collection, addDoc, deleteDoc, doc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 
 // CONFIGURACIÓN DE FIREBASE - SWD WWE 2K26
 const firebaseConfig = {
@@ -100,7 +100,6 @@ const TITULOS_SWD = [
   }
 ];
 
-// Componente para renderizar cualquier cinturón con respaldo de extensión
 function CinturonCampeonato({ tituloId, className = 'h-12 w-24' }) {
   const [extIdx, setExtIdx] = useState(0);
   const [sinImagen, setSinImagen] = useState(false);
@@ -138,7 +137,6 @@ function CinturonCampeonato({ tituloId, className = 'h-12 w-24' }) {
   );
 }
 
-// Logo oficial de la liga con respaldo automático entre extensiones
 function LogoLigaSWD({ className = 'h-32 sm:h-40 w-auto mx-auto' }) {
   const [extIdx, setExtIdx] = useState(0);
   const [oculto, setOculto] = useState(false);
@@ -162,7 +160,6 @@ function LogoLigaSWD({ className = 'h-32 sm:h-40 w-auto mx-auto' }) {
   );
 }
 
-// Convierte un nombre como "El Hijo del Vikingo" o "CM Punk" a slug "el-hijo-del-vikingo"
 const crearSlug = (nombre = '') =>
   nombre
     .toLowerCase()
@@ -171,7 +168,6 @@ const crearSlug = (nombre = '') =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
-// Componente de imagen con respaldo automático entre extensiones y fallback con iniciales
 function RenderLuchador({ nombre, className = 'w-24 h-24' }) {
   const [extIdx, setExtIdx] = useState(0);
   const [sinFoto, setSinFoto] = useState(false);
@@ -217,12 +213,57 @@ function RenderLuchador({ nombre, className = 'w-24 h-24' }) {
   );
 }
 
+// Helper para calcular estadísticas de cada luchador (sin puntos extra por lucha titular; Tag Team 2vs2 = 4 pts por ganador)
+function calcularEstadisticasLuchadores(luchas, luchadores) {
+  return luchadores.map(l => {
+    let pts = 0, w = 0, d = 0, finishers = 0;
+    const historial = [];
+
+    luchas.forEach(m => {
+      const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
+      const esGanador = ganadores.includes(l.nombre);
+      const perdedorObj = (m.perdedores || []).find(p => p.nombre === l.nombre);
+
+      if (esGanador) {
+        w++;
+        const finGanador = m.finishersPorGanador && m.finishersPorGanador[l.nombre] !== undefined
+          ? parseInt(m.finishersPorGanador[l.nombre] || 0)
+          : parseInt(m.finishersGanador || 0);
+        finishers += finGanador;
+
+        if (m.tipo === '1 vs 1') pts += 3;
+        else pts += 4; // Triple Amenaza, Fatal 4-Way y Tag Team 2vs2 dan 4 pts por ganador
+
+        historial.push({
+          ...m,
+          ganadoresLista: ganadores,
+          resultado: 'VICTORIA',
+          misFinishers: finGanador
+        });
+      } else if (perdedorObj) {
+        d++;
+        pts += 1;
+        finishers += parseInt(perdedorObj.finishers || 0);
+        historial.push({
+          ...m,
+          ganadoresLista: ganadores,
+          resultado: 'DERROTA',
+          misFinishers: perdedorObj.finishers || 0
+        });
+      }
+    });
+
+    return { ...l, pts, w, d, pj: w + d, finishers, historial: historial.reverse() };
+  });
+}
+
 export default function App() {
   const [vista, setVista] = useState('campeones');
   const [luchas, setLuchas] = useState([]);
   const [luchadores, setLuchadores] = useState([]);
   const [campeones, setCampeones] = useState({});
   const [cartelera, setCartelera] = useState([]);
+  const [shows, setShows] = useState([]);
   const [luchaReciente, setLuchaReciente] = useState(null);
 
   useEffect(() => {
@@ -240,7 +281,12 @@ export default function App() {
     const unsubCartelera = onSnapshot(collection(db, 'cartelera'), (snap) => {
       setCartelera(snap.docs.map(d => ({ id: d.id, ...d.data() })));
     });
-    return () => { unsubLuchas(); unsubLuchadores(); unsubCampeones(); unsubCartelera(); };
+    const unsubShows = onSnapshot(collection(db, 'shows'), (snap) => {
+      const lista = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+      lista.sort((a, b) => new Date(b.creado || 0) - new Date(a.creado || 0));
+      setShows(lista);
+    });
+    return () => { unsubLuchas(); unsubLuchadores(); unsubCampeones(); unsubCartelera(); unsubShows(); };
   }, []);
 
   return (
@@ -254,9 +300,10 @@ export default function App() {
             </span>
           </div>
 
-          <nav className="flex flex-wrap justify-center gap-1.5 bg-zinc-900/90 p-2 rounded-2xl mx-auto max-w-3xl border border-zinc-800">
+          <nav className="flex flex-wrap justify-center gap-1.5 bg-zinc-900/90 p-2 rounded-2xl mx-auto max-w-4xl border border-zinc-800">
             <button onClick={() => setVista('campeones')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'campeones' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>🏆 Títulos</button>
             <button onClick={() => setVista('cartelera')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'cartelera' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>📋 Cartelera</button>
+            <button onClick={() => setVista('roster')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'roster' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>👥 Roster</button>
             <button onClick={() => setVista('ranking')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'ranking' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>📊 Ranking</button>
             <button onClick={() => setVista('resultados')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'resultados' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>🔥 Shows</button>
             <button onClick={() => setVista('reportar')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'reportar' || vista === 'tarjeta' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>📝 Reportar</button>
@@ -268,11 +315,12 @@ export default function App() {
       <main className="max-w-4xl mx-auto px-3 md:px-4">
         {vista === 'campeones' && <VistaCampeones campeones={campeones} luchadores={luchadores} />}
         {vista === 'cartelera' && <VistaCartelera cartelera={cartelera} luchadores={luchadores} />}
+        {vista === 'roster' && <VistaRoster luchas={luchas} luchadores={luchadores} />}
         {vista === 'ranking' && <VistaRanking luchas={luchas} luchadores={luchadores} />}
         {vista === 'resultados' && <VistaResultados luchas={luchas} />}
-        {vista === 'reportar' && <VistaReportar luchadores={luchadores} campeones={campeones} setVista={setVista} setLuchaReciente={setLuchaReciente} />}
+        {vista === 'reportar' && <VistaReportar luchadores={luchadores} campeones={campeones} shows={shows} setVista={setVista} setLuchaReciente={setLuchaReciente} />}
         {vista === 'tarjeta' && <TarjetaLucha lucha={luchaReciente} setVista={setVista} />}
-        {vista === 'admin' && <VistaAdmin luchas={luchas} luchadores={luchadores} campeones={campeones} cartelera={cartelera} />}
+        {vista === 'admin' && <VistaAdmin luchas={luchas} luchadores={luchadores} campeones={campeones} cartelera={cartelera} shows={shows} />}
       </main>
     </div>
   );
@@ -381,7 +429,7 @@ function VistaCartelera({ cartelera, luchadores }) {
                     <div className="mb-4 bg-zinc-950/90 border border-amber-500/40 px-3 py-2 rounded-xl flex items-center justify-center gap-3">
                       <CinturonCampeonato tituloId={item.tituloId} className="w-16 h-10 flex-shrink-0" />
                       <span className="text-amber-300 text-[11px] font-black uppercase tracking-wide">
-                        🏆 {tituloObj?.nombre || 'Lucha Titular'}
+                        🏆 Lucha Titular • {tituloObj?.nombre || 'Campeonato'}
                       </span>
                     </div>
                   )}
@@ -429,38 +477,83 @@ function VistaCartelera({ cartelera, luchadores }) {
   );
 }
 
+// 1C. VISTA ROSTER ACTUAL (ORDEN ALFABÉTICO POR LUCHADOR, DIVIDIDO EN MASCULINO Y FEMENINO)
+function VistaRoster({ luchas, luchadores }) {
+  const stats = calcularEstadisticasLuchadores(luchas, luchadores);
+
+  const ordenarAlfabetico = (div) =>
+    stats
+      .filter(l => l.division === div)
+      .sort((a, b) => a.nombre.localeCompare(b.nombre, 'es', { sensitivity: 'base' }));
+
+  const masculino = ordenarAlfabetico('Masculino');
+  const femenino = ordenarAlfabetico('Femenino');
+
+  const renderBloqueDivision = (titulo, lista, badgeColor) => (
+    <div className="bg-zinc-900 rounded-2xl border border-zinc-800 overflow-hidden shadow-xl">
+      <div className="px-4 py-3 bg-zinc-950/90 border-b border-zinc-800 flex justify-between items-center">
+        <h3 className="text-sm font-black uppercase tracking-wider text-white">{titulo}</h3>
+        <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${badgeColor}`}>
+          {lista.length} {lista.length === 1 ? 'Luchador' : 'Luchadores'}
+        </span>
+      </div>
+
+      {lista.length === 0 ? (
+        <div className="p-6 text-center text-xs text-zinc-500">
+          No hay luchadores asignados en esta división actualmente.
+        </div>
+      ) : (
+        <div className="divide-y divide-zinc-800/80">
+          {lista.map(l => (
+            <div key={l.id} className="p-3.5 flex items-center justify-between gap-3 hover:bg-zinc-800/40 transition-colors">
+              <div className="flex items-center gap-3 min-w-0">
+                <RenderLuchador nombre={l.nombre} className="w-12 h-12 flex-shrink-0" />
+                <div className="min-w-0">
+                  <div className="font-black text-sm text-white truncate">{l.nombre}</div>
+                  <div className="text-xs text-red-400 font-semibold truncate">
+                    Jugador: <span className="text-zinc-200">{l.manager || 'Sin asignar'}</span>
+                  </div>
+                </div>
+              </div>
+              <div className="flex items-center gap-3 flex-shrink-0 text-right">
+                <div className="hidden sm:block">
+                  <div className="text-[9px] text-zinc-500 font-bold uppercase">Récord</div>
+                  <div className="text-xs font-bold text-zinc-300">{l.w}-{l.d}</div>
+                </div>
+                <div className="bg-zinc-950 px-2.5 py-1.5 rounded-xl border border-zinc-800">
+                  <div className="text-[9px] text-zinc-500 font-bold uppercase">PTS</div>
+                  <div className="text-sm font-black text-red-500 leading-none">{l.pts}</div>
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-xl font-black uppercase tracking-wider text-zinc-100">👥 Roster Actual SWD</h2>
+        <p className="text-xs text-zinc-400 mt-1">Ordenado alfabéticamente por luchador asignado a cada jugador</p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        {renderBloqueDivision('Roster Masculino', masculino, 'bg-red-600/20 text-red-400 border border-red-500/30')}
+        {renderBloqueDivision('Roster Femenino', femenino, 'bg-amber-500/20 text-amber-300 border border-amber-500/30')}
+      </div>
+    </div>
+  );
+}
+
 // 2. VISTA RANKING
 function VistaRanking({ luchas, luchadores }) {
   const [filtro, setFiltro] = useState('Todos');
   const [expandido, setExpandido] = useState(null);
 
-  const tabla = luchadores
+  const tabla = calcularEstadisticasLuchadores(luchas, luchadores)
     .filter(l => filtro === 'Todos' || l.division === filtro)
-    .map(l => {
-      let pts = 0, w = 0, d = 0, finishers = 0;
-      const historial = [];
-
-      luchas.forEach(m => {
-        const esGanador = m.ganador === l.nombre;
-        const perdedorObj = (m.perdedores || []).find(p => p.nombre === l.nombre);
-
-        if (esGanador) {
-          w++;
-          finishers += parseInt(m.finishersGanador || 0);
-          if (m.esTitular) pts += 5;
-          else if (m.tipo === '1 vs 1') pts += 3;
-          else pts += 4;
-          historial.push({ ...m, resultado: 'VICTORIA', misFinishers: m.finishersGanador || 0 });
-        } else if (perdedorObj) {
-          d++;
-          pts += 1;
-          finishers += parseInt(perdedorObj.finishers || 0);
-          historial.push({ ...m, resultado: 'DERROTA', misFinishers: perdedorObj.finishers || 0 });
-        }
-      });
-
-      return { ...l, pts, w, d, pj: w + d, finishers, historial: historial.reverse() };
-    })
     .sort((a, b) => b.pts - a.pts || b.w - a.w || b.finishers - a.finishers);
 
   return (
@@ -518,23 +611,33 @@ function VistaRanking({ luchas, luchadores }) {
                     <p className="text-xs text-zinc-500 text-center italic">Sin luchas registradas.</p>
                   ) : (
                     <div className="space-y-2 max-w-md mx-auto">
-                      {fila.historial.map((h, idx) => (
-                        <div key={idx} className={`p-2.5 rounded-xl border text-xs flex justify-between items-center ${h.resultado === 'VICTORIA' ? 'bg-emerald-950/30 border-emerald-800/50' : 'bg-red-950/20 border-red-900/40'}`}>
-                          <div>
-                            <div className="flex items-center gap-2 text-[10px] text-zinc-400 font-bold uppercase">
-                              <span>{h.evento} • {h.tipo}</span>
-                              {h.esTitular && <CinturonCampeonato tituloId={h.tituloId} className="w-8 h-5" />}
+                      {fila.historial.map((h, idx) => {
+                        const tituloH = TITULOS_SWD.find(t => t.id === h.tituloId);
+                        return (
+                          <div key={idx} className={`p-2.5 rounded-xl border text-xs flex justify-between items-center gap-2 ${h.resultado === 'VICTORIA' ? 'bg-emerald-950/30 border-emerald-800/50' : 'bg-red-950/20 border-red-900/40'}`}>
+                            <div>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-400 font-bold uppercase">
+                                <span>{h.evento} • {h.tipo}</span>
+                                {h.esTitular && (
+                                  <span className="inline-flex items-center gap-1 text-amber-300">
+                                    <CinturonCampeonato tituloId={h.tituloId} className="w-7 h-4" />
+                                    • Titular: {tituloH?.nombre}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="font-bold text-zinc-200 mt-0.5">
+                                {h.resultado === 'VICTORIA'
+                                  ? `Venció a ${(h.perdedores || []).map(p => p.nombre).join(', ')}`
+                                  : `Cayó ante ${(h.ganadoresLista || [h.ganador]).join(' y ')}`}
+                              </div>
                             </div>
-                            <div className="font-bold text-zinc-200 mt-0.5">
-                              {h.resultado === 'VICTORIA' ? `Venció a ${(h.perdedores || []).map(p => p.nombre).join(', ')}` : `Cayó ante ${h.ganador}`}
+                            <div className="text-right flex-shrink-0">
+                              <span className={`text-[10px] font-black px-2 py-0.5 rounded ${h.resultado === 'VICTORIA' ? 'bg-emerald-600/30 text-emerald-400' : 'bg-red-600/20 text-red-400'}`}>{h.resultado}</span>
+                              <div className="text-[10px] text-amber-400 font-bold mt-1">⚡ {h.misFinishers} Fin.</div>
                             </div>
                           </div>
-                          <div className="text-right">
-                            <span className={`text-[10px] font-black px-2 py-0.5 rounded ${h.resultado === 'VICTORIA' ? 'bg-emerald-600/30 text-emerald-400' : 'bg-red-600/20 text-red-400'}`}>{h.resultado}</span>
-                            <div className="text-[10px] text-amber-400 font-bold mt-1">⚡ {h.misFinishers} Fin.</div>
-                          </div>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
@@ -558,6 +661,8 @@ function VistaResultados({ luchas }) {
         <div className="bg-zinc-900 rounded-2xl p-8 text-center text-zinc-500 border border-zinc-800">No hay luchas reportadas aún.</div>
       ) : ordenadas.map(m => {
         const tituloObj = TITULOS_SWD.find(t => t.id === m.tituloId);
+        const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
+
         return (
           <div key={m.id} className="bg-zinc-900 rounded-2xl border border-zinc-800 p-4 shadow-lg">
             <div className="flex justify-between items-center border-b border-zinc-800 pb-2 mb-3">
@@ -568,18 +673,25 @@ function VistaResultados({ luchas }) {
               <div className="mb-3 bg-zinc-950/90 border border-amber-500/30 px-3 py-1.5 rounded-xl flex items-center justify-center gap-2.5">
                 <CinturonCampeonato tituloId={m.tituloId} className="w-14 h-9 flex-shrink-0" />
                 <span className="text-amber-400 text-[11px] font-black uppercase">
-                  🏆 {tituloObj?.nombre || 'Lucha Titular'}
+                  🏆 Lucha Titular • {tituloObj?.nombre || 'Campeonato'}
                 </span>
               </div>
             )}
             <div className="space-y-2">
-              <div className="flex justify-between items-center bg-emerald-950/30 border border-emerald-800/40 p-2.5 rounded-xl">
-                <div className="flex items-center gap-2.5">
-                  <RenderLuchador nombre={m.ganador} className="w-10 h-10 flex-shrink-0" />
-                  <div className="font-black text-emerald-400 text-sm">🏆 {m.ganador}</div>
-                </div>
-                <div className="text-xs font-bold text-amber-400">⚡ {m.finishersGanador} Finishers</div>
-              </div>
+              {ganadores.map((gNombre, gIdx) => {
+                const finG = m.finishersPorGanador && m.finishersPorGanador[gNombre] !== undefined
+                  ? m.finishersPorGanador[gNombre]
+                  : m.finishersGanador;
+                return (
+                  <div key={gIdx} className="flex justify-between items-center bg-emerald-950/30 border border-emerald-800/40 p-2.5 rounded-xl">
+                    <div className="flex items-center gap-2.5">
+                      <RenderLuchador nombre={gNombre} className="w-10 h-10 flex-shrink-0" />
+                      <div className="font-black text-emerald-400 text-sm">🏆 {gNombre}</div>
+                    </div>
+                    <div className="text-xs font-bold text-amber-400">⚡ {finG} Finishers</div>
+                  </div>
+                );
+              })}
               {(m.perdedores || []).map((p, i) => (
                 <div key={i} className="flex justify-between items-center bg-zinc-950/60 border border-zinc-800/80 p-2.5 rounded-xl">
                   <div className="flex items-center gap-2.5">
@@ -597,20 +709,58 @@ function VistaResultados({ luchas }) {
   );
 }
 
-// 4. VISTA REPORTAR LUCHA
-function VistaReportar({ luchadores, campeones, setVista, setLuchaReciente }) {
-  const [evento, setEvento] = useState('SWD Show #1');
+// 4. VISTA REPORTAR LUCHA (SOLO SHOWS HABILITADOS + TAG TEAM 2VS2 + SIN PUNTOS EXTRA POR TITULAR)
+function VistaReportar({ luchadores, campeones, shows, setVista, setLuchaReciente }) {
+  const showsHabilitados = shows.filter(s => s.reportesHabilitados !== false);
+
+  const [evento, setEvento] = useState('');
   const [tipo, setTipo] = useState('1 vs 1');
   const [esTitular, setEsTitular] = useState(false);
   const [tituloId, setTituloId] = useState('world_heavyweight');
-  const [ganador, setGanador] = useState('');
-  const [finishersGanador, setFinishersGanador] = useState(1);
+
+  const [ganadores, setGanadores] = useState(['']);
+  const [finishersGanadores, setFinishersGanadores] = useState([1]);
   const [perdedores, setPerdedores] = useState([{ nombre: '', finishers: 0 }]);
+
+  useEffect(() => {
+    if (showsHabilitados.length > 0 && !showsHabilitados.some(s => s.nombre === evento)) {
+      setEvento(showsHabilitados[0].nombre);
+    } else if (showsHabilitados.length === 0) {
+      setEvento('');
+    }
+  }, [shows, evento]);
 
   const cambiarTipo = (nuevoTipo) => {
     setTipo(nuevoTipo);
-    const numPerdedores = nuevoTipo === '1 vs 1' ? 1 : nuevoTipo === 'Triple Amenaza' ? 2 : 3;
-    setPerdedores(Array.from({ length: numPerdedores }, () => ({ nombre: '', finishers: 0 })));
+    if (nuevoTipo === '1 vs 1') {
+      setGanadores(['']);
+      setFinishersGanadores([1]);
+      setPerdedores([{ nombre: '', finishers: 0 }]);
+    } else if (nuevoTipo === 'Tag Team 2vs2') {
+      setGanadores(['', '']);
+      setFinishersGanadores([1, 1]);
+      setPerdedores([{ nombre: '', finishers: 0 }, { nombre: '', finishers: 0 }]);
+    } else if (nuevoTipo === 'Triple Amenaza') {
+      setGanadores(['']);
+      setFinishersGanadores([1]);
+      setPerdedores([{ nombre: '', finishers: 0 }, { nombre: '', finishers: 0 }]);
+    } else {
+      setGanadores(['']);
+      setFinishersGanadores([1]);
+      setPerdedores([{ nombre: '', finishers: 0 }, { nombre: '', finishers: 0 }, { nombre: '', finishers: 0 }]);
+    }
+  };
+
+  const actualizarGanador = (idx, valor) => {
+    const copia = [...ganadores];
+    copia[idx] = valor;
+    setGanadores(copia);
+  };
+
+  const actualizarFinGanador = (idx, valor) => {
+    const copia = [...finishersGanadores];
+    copia[idx] = parseInt(valor);
+    setFinishersGanadores(copia);
   };
 
   const actualizarPerdedor = (idx, campo, valor) => {
@@ -621,29 +771,43 @@ function VistaReportar({ luchadores, campeones, setVista, setLuchaReciente }) {
 
   const guardarLucha = async (e) => {
     e.preventDefault();
-    if (!ganador) return alert('Selecciona al ganador.');
+    if (!evento) return alert('No hay un show habilitado para reportar resultados.');
+    if (ganadores.some(g => !g)) return alert('Selecciona a todos los ganadores.');
     if (perdedores.some(p => !p.nombre)) return alert('Selecciona a todos los rivales.');
-    if (perdedores.some(p => p.nombre === ganador)) return alert('El ganador no puede ser también perdedor.');
+
+    const todosParticipantes = [...ganadores, ...perdedores.map(p => p.nombre)];
+    if (new Set(todosParticipantes).size !== todosParticipantes.length) {
+      return alert('Un luchador no puede aparecer repetido en la misma lucha.');
+    }
+
+    const finishersPorGanador = {};
+    ganadores.forEach((gNombre, idx) => {
+      finishersPorGanador[gNombre] = parseInt(finishersGanadores[idx] ?? 1);
+    });
 
     const nuevaLucha = {
       evento,
       tipo,
       esTitular,
       tituloId: esTitular ? tituloId : null,
-      ganador,
-      finishersGanador: parseInt(finishersGanador),
+      ganador: ganadores[0],
+      ganadores,
+      finishersGanador: parseInt(finishersGanadores[0] ?? 1),
+      finishersPorGanador,
       perdedores: perdedores.map(p => ({ nombre: p.nombre, finishers: parseInt(p.finishers) })),
       fecha: new Date().toISOString()
     };
 
     await addDoc(collection(db, 'luchas'), nuevaLucha);
 
+    // Actualizar campeón si fue lucha titular (sin sumar puntos extra por ser titular)
     if (esTitular && tituloId) {
       const actual = campeones[tituloId];
-      const luchadorObj = luchadores.find(l => l.nombre === ganador);
-      const nuevasDefensas = actual?.luchador === ganador ? (actual.defensas || 0) + 1 : 0;
+      const campeonPrincipal = ganadores.join(' y ');
+      const luchadorObj = luchadores.find(l => l.nombre === ganadores[0]);
+      const nuevasDefensas = actual?.luchador === campeonPrincipal ? (actual.defensas || 0) + 1 : 0;
       await setDoc(doc(db, 'campeones', tituloId), {
-        luchador: ganador,
+        luchador: campeonPrincipal,
         manager: luchadorObj?.manager || '',
         defensas: nuevasDefensas,
         actualizado: new Date().toISOString()
@@ -654,19 +818,41 @@ function VistaReportar({ luchadores, campeones, setVista, setLuchaReciente }) {
     setVista('tarjeta');
   };
 
+  if (showsHabilitados.length === 0) {
+    return (
+      <div className="max-w-xl mx-auto bg-zinc-900 rounded-2xl border border-zinc-800 p-8 text-center shadow-2xl space-y-2">
+        <div className="text-3xl">🛑</div>
+        <h2 className="text-lg font-black uppercase text-white">Reportes Cerrados</h2>
+        <p className="text-xs text-zinc-400">
+          Actualmente no hay ningún show creado y habilitado para reportar resultados. Un administrador debe crear o habilitar un show en <span className="text-white font-bold">⚙️ Admin</span>.
+        </p>
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-xl mx-auto bg-zinc-900 rounded-2xl border border-zinc-800 p-6 shadow-2xl">
       <h2 className="text-xl font-black uppercase text-center mb-6">📝 Reportar Resultado</h2>
       <form onSubmit={guardarLucha} className="space-y-5">
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Show / PLE</label>
-            <input type="text" value={evento} onChange={e => setEvento(e.target.value)} className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white outline-none focus:border-red-500" required />
+            <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Show / Evento (Habilitado)</label>
+            <select
+              value={evento}
+              onChange={e => setEvento(e.target.value)}
+              className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white outline-none focus:border-red-500"
+              required
+            >
+              {showsHabilitados.map(s => (
+                <option key={s.id} value={s.nombre}>{s.nombre}</option>
+              ))}
+            </select>
           </div>
           <div>
             <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Estipulación</label>
             <select value={tipo} onChange={e => cambiarTipo(e.target.value)} className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white outline-none">
               <option value="1 vs 1">1 vs 1 (+3 pts)</option>
+              <option value="Tag Team 2vs2">Tag Team 2vs2 (+4 pts c/u)</option>
               <option value="Triple Amenaza">Triple Amenaza (+4 pts)</option>
               <option value="Fatal 4-Way">Fatal 4-Way (+4 pts)</option>
             </select>
@@ -676,7 +862,7 @@ function VistaReportar({ luchadores, campeones, setVista, setLuchaReciente }) {
         <div className="bg-zinc-950 p-3.5 rounded-xl border border-zinc-800 space-y-3">
           <label className="flex items-center gap-2 cursor-pointer">
             <input type="checkbox" checked={esTitular} onChange={e => setEsTitular(e.target.checked)} className="w-4 h-4 accent-red-600" />
-            <span className="text-sm font-bold text-amber-400">🏆 ¿Fue lucha por un Campeonato? (+5 pts)</span>
+            <span className="text-sm font-bold text-amber-400">🏆 ¿Fue lucha titular por campeonato? (Sin puntos extra)</span>
           </label>
           {esTitular && (
             <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
@@ -688,26 +874,32 @@ function VistaReportar({ luchadores, campeones, setVista, setLuchaReciente }) {
           )}
         </div>
 
-        {/* GANADOR */}
+        {/* GANADOR(ES) */}
         <div className="bg-emerald-950/20 border border-emerald-800/50 p-4 rounded-xl space-y-3">
-          <div className="text-xs font-black text-emerald-400 uppercase">🏆 Ganador (vía Pinfall)</div>
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-            <div className="sm:col-span-7">
-              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Luchador ganador</label>
-              <select value={ganador} onChange={e => setGanador(e.target.value)} className="w-full p-2.5 bg-zinc-950 border border-zinc-800 rounded-lg text-sm font-bold text-white" required>
-                <option value="">Elegir Ganador...</option>
-                {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
-              </select>
-            </div>
-            <div className="sm:col-span-5">
-              <label className="block text-[10px] font-bold text-amber-400 uppercase mb-1">⚡ Finishers realizados</label>
-              <select value={finishersGanador} onChange={e => setFinishersGanador(e.target.value)} className="w-full p-2.5 bg-zinc-950 border border-amber-500/40 rounded-lg text-sm font-bold text-amber-400">
-                {[1,2,3,4,5,6,7,8,9,10].map(n => (
-                  <option key={n} value={n}>⚡ {n} {n === 1 ? 'Finisher' : 'Finishers'}</option>
-                ))}
-              </select>
-            </div>
+          <div className="text-xs font-black text-emerald-400 uppercase">
+            🏆 {tipo === 'Tag Team 2vs2' ? 'Ganadores Tag Team (vía Pinfall)' : 'Ganador (vía Pinfall)'}
           </div>
+          {ganadores.map((gNombre, idx) => (
+            <div key={idx} className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end pt-1">
+              <div className="sm:col-span-7">
+                <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">
+                  {ganadores.length > 1 ? `Ganador ${idx + 1}` : 'Luchador ganador'}
+                </label>
+                <select value={gNombre} onChange={e => actualizarGanador(idx, e.target.value)} className="w-full p-2.5 bg-zinc-950 border border-zinc-800 rounded-lg text-sm font-bold text-white" required>
+                  <option value="">Elegir Ganador...</option>
+                  {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
+                </select>
+              </div>
+              <div className="sm:col-span-5">
+                <label className="block text-[10px] font-bold text-amber-400 uppercase mb-1">⚡ Finishers realizados</label>
+                <select value={finishersGanadores[idx] ?? 1} onChange={e => actualizarFinGanador(idx, e.target.value)} className="w-full p-2.5 bg-zinc-950 border border-amber-500/40 rounded-lg text-sm font-bold text-amber-400">
+                  {[1,2,3,4,5,6,7,8,9,10].map(n => (
+                    <option key={n} value={n}>⚡ {n} {n === 1 ? 'Finisher' : 'Finishers'}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+          ))}
           <p className="text-[10px] text-zinc-400">*Regla SWD: Mínimo 1 Finisher realizado requerido para lograr el Pinfall.</p>
         </div>
 
@@ -749,6 +941,7 @@ function TarjetaLucha({ lucha, setVista }) {
   if (!lucha) return null;
 
   const tituloObj = TITULOS_SWD.find(t => t.id === lucha.tituloId);
+  const ganadores = lucha.ganadores && lucha.ganadores.length > 0 ? lucha.ganadores : (lucha.ganador ? [lucha.ganador] : []);
 
   const compartir = async () => {
     const canvas = await html2canvas(ref.current, { useCORS: true, backgroundColor: '#09090b', scale: 2 });
@@ -778,16 +971,27 @@ function TarjetaLucha({ lucha, setVista }) {
           <div className="bg-zinc-950/90 border border-amber-500/40 px-3 py-2 rounded-xl mb-4 flex flex-col items-center gap-1.5">
             <CinturonCampeonato tituloId={lucha.tituloId} className="w-24 h-12" />
             <span className="text-amber-300 text-[10px] font-black text-center uppercase">
-              🏆 {tituloObj?.nombre}
+              🏆 Lucha Titular • {tituloObj?.nombre}
             </span>
           </div>
         )}
 
-        <div className="bg-emerald-950/40 border border-emerald-500/40 p-4 rounded-2xl flex flex-col items-center text-center mb-3">
-          <RenderLuchador nombre={lucha.ganador} className="w-20 h-20 mb-2" />
-          <div className="text-[10px] font-black text-emerald-400 uppercase tracking-widest">GANADOR</div>
-          <div className="text-2xl font-black text-white mt-0.5">{lucha.ganador}</div>
-          <div className="text-xs font-bold text-amber-400 mt-1">⚡ {lucha.finishersGanador} Finishers</div>
+        <div className="bg-emerald-950/40 border border-emerald-500/40 p-4 rounded-2xl space-y-3 mb-3">
+          <div className="text-[10px] font-black text-emerald-400 uppercase tracking-widest text-center">
+            {ganadores.length > 1 ? 'GANADORES' : 'GANADOR'}
+          </div>
+          {ganadores.map((gNombre, gIdx) => {
+            const finG = lucha.finishersPorGanador && lucha.finishersPorGanador[gNombre] !== undefined
+              ? lucha.finishersPorGanador[gNombre]
+              : lucha.finishersGanador;
+            return (
+              <div key={gIdx} className="flex flex-col items-center text-center border-t first:border-t-0 border-emerald-800/30 pt-2 first:pt-0">
+                <RenderLuchador nombre={gNombre} className="w-16 h-16 mb-1.5" />
+                <div className="text-xl font-black text-white leading-tight">{gNombre}</div>
+                <div className="text-xs font-bold text-amber-400 mt-0.5">⚡ {finG} Finishers</div>
+              </div>
+            );
+          })}
         </div>
 
         <div className="space-y-1.5">
@@ -811,25 +1015,55 @@ function TarjetaLucha({ lucha, setVista }) {
   );
 }
 
-// 6. PANEL ADMIN + BOOKEO INTELIGENTE + CARTELERA
-function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
+// 6. PANEL ADMIN: CREAR SHOW + CARTELERA + CAMBIAR LUCHADOR + BOOKEO + ROSTER + CAMPEONES
+function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [pass, setPass] = useState('');
-  const [division, setDivision] = useState('Masculino');
-  const [nombre, setNombre] = useState('');
-  const [nombreCustom, setNombreCustom] = useState('');
-  const [manager, setManager] = useState('');
-  const [tituloSel, setTituloSel] = useState('world_heavyweight');
-  const [campeonSel, setCampeonSel] = useState('');
 
-  // Estado para programar cartelera
-  const [eventoCartelera, setEventoCartelera] = useState('SWD Próximo Show');
+  // --- CREAR SHOW CON CONSECUTIVO AUTOMÁTICO ---
+  const siguienteNumeroShow = shows.length + 1;
+  const [nombreShow, setNombreShow] = useState(`SWD Show #${siguienteNumeroShow}`);
+  const [fechaInicio, setFechaInicio] = useState('');
+  const [fechaFin, setFechaFin] = useState('');
+  const [reportesActivosNuevo, setReportesActivosNuevo] = useState(true);
+  const [avisoShowRepetido, setAvisoShowRepetido] = useState(false);
+
+  useEffect(() => {
+    setNombreShow(`SWD Show #${shows.length + 1}`);
+  }, [shows.length]);
+
+  // --- PROGRAMAR CARTELERA (POR DEFECTO SHOW MÁS RECIENTE) ---
+  const showMasReciente = shows.length > 0 ? shows[0].nombre : 'SWD Show #1';
+  const [eventoCartelera, setEventoCartelera] = useState(showMasReciente);
   const [tipoCartelera, setTipoCartelera] = useState('1 vs 1');
   const [titularCartelera, setTitularCartelera] = useState(false);
   const [tituloCartelera, setTituloCartelera] = useState('world_heavyweight');
   const [luchadorA, setLuchadorA] = useState('');
   const [luchadorB, setLuchadorB] = useState('');
   const [luchadorC, setLuchadorC] = useState('');
+  const [luchadorD, setLuchadorD] = useState('');
   const [guardandoCartelera, setGuardandoCartelera] = useState(false);
+
+  useEffect(() => {
+    if (shows.length > 0) {
+      setEventoCartelera(shows[0].nombre);
+    }
+  }, [shows]);
+
+  // --- INSCRIBIR LUCHADOR ---
+  const [division, setDivision] = useState('Masculino');
+  const [nombre, setNombre] = useState('');
+  const [nombreCustom, setNombreCustom] = useState('');
+  const [manager, setManager] = useState('');
+
+  // --- CAMBIAR LUCHADOR DE JUGADOR ---
+  const [jugadorCambioId, setJugadorCambioId] = useState('');
+  const [nuevoLuchadorSel, setNuevoLuchadorSel] = useState('');
+  const [nuevoLuchadorCustom, setNuevoLuchadorCustom] = useState('');
+  const [avisoLuchadorAsignado, setAvisoLuchadorAsignado] = useState(false);
+
+  // --- ASIGNAR CAMPEÓN ---
+  const [tituloSel, setTituloSel] = useState('world_heavyweight');
+  const [campeonSel, setCampeonSel] = useState('');
 
   if (pass !== 'swd2026') {
     return (
@@ -841,36 +1075,119 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
     );
   }
 
+  const crearShow = async (e) => {
+    e.preventDefault();
+    const limpio = nombreShow.trim();
+    if (!limpio) return;
+
+    const yaExiste = shows.some(s => s.nombre.trim().toLowerCase() === limpio.toLowerCase());
+    if (yaExiste) {
+      setAvisoShowRepetido(true);
+      return;
+    }
+
+    setAvisoShowRepetido(false);
+    await addDoc(collection(db, 'shows'), {
+      nombre: limpio,
+      fechaInicio: fechaInicio || null,
+      fechaFin: fechaFin || null,
+      reportesHabilitados: reportesActivosNuevo,
+      creado: new Date().toISOString()
+    });
+    setFechaInicio('');
+    setFechaFin('');
+    setReportesActivosNuevo(true);
+    alert(`✅ ${limpio} creado correctamente.`);
+  };
+
+  const alternarReportesShow = async (showObj) => {
+    const nuevoEstado = showObj.reportesHabilitados === false ? true : false;
+    await updateDoc(doc(db, 'shows', showObj.id), {
+      reportesHabilitados: nuevoEstado
+    });
+  };
+
+  const jugadorSeleccionado = luchadores.find(l => l.id === jugadorCambioId);
+
+  const manejarSeleccionNuevoLuchador = (val) => {
+    setNuevoLuchadorSel(val);
+    if (val && val !== '__OTRO__' && val !== '__NINGUNO__') {
+      const yaAsignadoAOtro = luchadores.some(l => l.id !== jugadorCambioId && l.nombre === val);
+      setAvisoLuchadorAsignado(yaAsignadoAOtro);
+    } else {
+      setAvisoLuchadorAsignado(false);
+    }
+  };
+
+  const guardarCambioLuchador = async (e) => {
+    e.preventDefault();
+    if (!jugadorCambioId) return alert('Selecciona a un jugador.');
+
+    let nombreAsignado = '';
+    if (nuevoLuchadorSel === '__NINGUNO__') {
+      nombreAsignado = 'Ninguno';
+    } else if (nuevoLuchadorSel === '__OTRO__') {
+      nombreAsignado = nuevoLuchadorCustom.trim();
+      if (!nombreAsignado) return alert('Escribe el nombre del luchador.');
+    } else {
+      nombreAsignado = nuevoLuchadorSel;
+    }
+
+    if (!nombreAsignado) return alert('Selecciona una opción.');
+
+    if (nombreAsignado !== 'Ninguno') {
+      const yaAsignadoAOtro = luchadores.some(l => l.id !== jugadorCambioId && l.nombre === nombreAsignado);
+      if (yaAsignadoAOtro) {
+        setAvisoLuchadorAsignado(true);
+        return;
+      }
+    }
+
+    setAvisoLuchadorAsignado(false);
+    await updateDoc(doc(db, 'luchadores', jugadorCambioId), {
+      nombre: nombreAsignado
+    });
+    setNuevoLuchadorSel('');
+    setNuevoLuchadorCustom('');
+    alert(`🔄 Luchador actualizado a "${nombreAsignado}" para ${jugadorSeleccionado?.manager || 'el jugador'}.`);
+  };
+
   const generarBookeo = () => {
     const enfrentamientosPrevios = new Set();
     const historias = [];
 
     luchas.forEach(m => {
-      (m.perdedores || []).forEach(p => {
-        const par = [m.ganador, p.nombre].sort().join(' vs ');
-        enfrentamientosPrevios.add(par);
-        const totalFin = (parseInt(m.finishersGanador) || 0) + (parseInt(p.finishers) || 0);
-        if (totalFin >= 5) {
-          historias.push({
-            texto: `🔥 Rivalidad intensa: ${m.ganador} vs ${p.nombre} (${totalFin} Finishers en ${m.evento}). Ideal para luchar por el SWD Intercontinental Championship o SWD United States Championship.`,
-            tituloId: 'intercontinental'
-          });
-        }
+      const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
+      ganadores.forEach(g => {
+        (m.perdedores || []).forEach(p => {
+          const par = [g, p.nombre].sort().join(' vs ');
+          enfrentamientosPrevios.add(par);
+          const finG = m.finishersPorGanador && m.finishersPorGanador[g] !== undefined
+            ? parseInt(m.finishersPorGanador[g] || 0)
+            : parseInt(m.finishersGanador || 0);
+          const totalFin = finG + (parseInt(p.finishers) || 0);
+          if (totalFin >= 5) {
+            historias.push({
+              texto: `🔥 Rivalidad intensa: ${g} vs ${p.nombre} (${totalFin} Finishers en ${m.evento}). Ideal para luchar por el SWD Intercontinental Championship o SWD United States Championship.`,
+              tituloId: 'intercontinental'
+            });
+          }
+        });
       });
     });
 
     const ineditos = [];
-    const todos = luchadores;
-    for (let i = 0; i < todos.length; i++) {
-      for (let j = i + 1; j < todos.length; j++) {
-        if (todos[i].division === todos[j].division || todos[i].division === 'Masculino') {
-          const par = [todos[i].nombre, todos[j].nombre].sort().join(' vs ');
+    const activos = luchadores.filter(l => l.nombre && l.nombre !== 'Ninguno');
+    for (let i = 0; i < activos.length; i++) {
+      for (let j = i + 1; j < activos.length; j++) {
+        if (activos[i].division === activos[j].division || activos[i].division === 'Masculino') {
+          const par = [activos[i].nombre, activos[j].nombre].sort().join(' vs ');
           if (!enfrentamientosPrevios.has(par) && ineditos.length < 6) {
             ineditos.push({
-              a: todos[i].nombre,
-              b: todos[j].nombre,
-              div: todos[i].division,
-              tituloSugerido: todos[i].division === 'Femenino' ? 'womens_world' : 'world_heavyweight'
+              a: activos[i].nombre,
+              b: activos[j].nombre,
+              div: activos[i].division,
+              tituloSugerido: activos[i].division === 'Femenino' ? 'womens_world' : 'world_heavyweight'
             });
           }
         }
@@ -907,9 +1224,13 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
     e.preventDefault();
     if (!luchadorA || !luchadorB) return alert('Selecciona al menos dos luchadores.');
     const lista = [luchadorA, luchadorB];
-    if (tipoCartelera === 'Triple Amenaza') {
+    if (tipoCartelera === 'Triple Amenaza' || tipoCartelera === 'Tag Team 2vs2') {
       if (!luchadorC) return alert('Selecciona al tercer luchador.');
       lista.push(luchadorC);
+    }
+    if (tipoCartelera === 'Tag Team 2vs2') {
+      if (!luchadorD) return alert('Selecciona al cuarto luchador.');
+      lista.push(luchadorD);
     }
     if (new Set(lista).size !== lista.length) {
       return alert('No puedes poner al mismo luchador dos veces en la misma lucha.');
@@ -918,7 +1239,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
     setGuardandoCartelera(true);
     try {
       await addDoc(collection(db, 'cartelera'), {
-        evento: eventoCartelera.trim() || 'SWD Show',
+        evento: eventoCartelera.trim() || showMasReciente,
         tipo: tipoCartelera,
         esTitular: titularCartelera,
         tituloId: titularCartelera ? tituloCartelera : null,
@@ -928,6 +1249,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
       setLuchadorA('');
       setLuchadorB('');
       setLuchadorC('');
+      setLuchadorD('');
       alert('📋 Lucha agregada a la cartelera.');
     } catch (err) {
       alert('❌ No se pudo guardar en cartelera. Revisa las reglas de "cartelera" en Firestore.');
@@ -946,29 +1268,138 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
     }
   };
 
+  const opcionesRosterTodas = [
+    ...ROSTER_WWE2K26.Masculino.map(w => ({ nombre: w, division: 'Masculino' })),
+    ...ROSTER_WWE2K26.Femenino.map(w => ({ nombre: w, division: 'Femenino' }))
+  ];
+
   return (
     <div className="space-y-6">
-      {/* ARMAR CARTELERA */}
+      {/* 1. CREAR SHOW Y CONTROL DE REPORTES */}
+      <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800 space-y-4">
+        <h2 className="text-lg font-black uppercase text-red-400">🎬 Crear Show y Control de Reportes</h2>
+        <form onSubmit={crearShow} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="sm:col-span-3">
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Título del Show (Editable)</label>
+              <input
+                type="text"
+                value={nombreShow}
+                onChange={e => { setNombreShow(e.target.value); setAvisoShowRepetido(false); }}
+                className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+                required
+              />
+              {avisoShowRepetido && (
+                <p className="text-xs font-bold text-red-400 mt-1.5">
+                  ⚠️ Show creado anteriormente
+                </p>
+              )}
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Inicio (Referencia)</label>
+              <input
+                type="date"
+                value={fechaInicio}
+                onChange={e => setFechaInicio(e.target.value)}
+                className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Fin (Referencia)</label>
+              <input
+                type="date"
+                value={fechaFin}
+                onChange={e => setFechaFin(e.target.value)}
+                className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white"
+              />
+            </div>
+
+            <div className="flex items-end">
+              <label className="w-full flex items-center gap-2 bg-zinc-950 p-3 rounded-xl border border-zinc-800 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={reportesActivosNuevo}
+                  onChange={e => setReportesActivosNuevo(e.target.checked)}
+                  className="w-4 h-4 accent-red-600"
+                />
+                <span className="text-xs font-bold text-zinc-200">Habilitar reportes</span>
+              </label>
+            </div>
+          </div>
+
+          <button type="submit" className="w-full bg-red-600 hover:bg-red-700 font-black py-3 rounded-xl text-sm uppercase">
+            Crear show
+          </button>
+        </form>
+
+        {shows.length > 0 && (
+          <div className="pt-3 border-t border-zinc-800 space-y-2">
+            <div className="text-[10px] font-black uppercase text-zinc-400">Shows creados (Habilitar / Deshabilitar reportes)</div>
+            {shows.map(s => {
+              const habilitado = s.reportesHabilitados !== false;
+              return (
+                <div key={s.id} className="flex flex-wrap justify-between items-center gap-2 bg-zinc-950 px-3.5 py-2.5 rounded-xl border border-zinc-800 text-xs">
+                  <div>
+                    <div className="font-bold text-white">{s.nombre}</div>
+                    {(s.fechaInicio || s.fechaFin) && (
+                      <div className="text-[10px] text-zinc-500">
+                        Periodo ref.: {s.fechaInicio || '—'} al {s.fechaFin || '—'}
+                      </div>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => alternarReportesShow(s)}
+                    className={`px-3 py-1.5 rounded-lg font-black text-[11px] uppercase transition-all ${
+                      habilitado
+                        ? 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-600 hover:text-white'
+                        : 'bg-zinc-800 text-zinc-400 border border-zinc-700 hover:bg-zinc-700 hover:text-white'
+                    }`}
+                  >
+                    {habilitado ? '✅ Reportes Habilitados' : '🔒 Reportes Deshabilitados'}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* 2. PROGRAMAR CARTELERA (POR DEFECTO EL SHOW MÁS RECIENTE) */}
       <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
         <h2 className="text-lg font-black uppercase mb-4">📋 Programar Cartelera</h2>
         <form onSubmit={agregarACartelera} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <input
-              type="text"
-              placeholder="Nombre del Show / PLE"
-              value={eventoCartelera}
-              onChange={e => setEventoCartelera(e.target.value)}
-              className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white"
-              required
-            />
-            <select
-              value={tipoCartelera}
-              onChange={e => setTipoCartelera(e.target.value)}
-              className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white"
-            >
-              <option value="1 vs 1">1 vs 1</option>
-              <option value="Triple Amenaza">Triple Amenaza</option>
-            </select>
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Show</label>
+              <select
+                value={eventoCartelera}
+                onChange={e => setEventoCartelera(e.target.value)}
+                className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+                required
+              >
+                {shows.length === 0 ? (
+                  <option value={showMasReciente}>{showMasReciente}</option>
+                ) : (
+                  shows.map(s => <option key={s.id} value={s.nombre}>{s.nombre}</option>)
+                )}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Estipulación</label>
+              <select
+                value={tipoCartelera}
+                onChange={e => setTipoCartelera(e.target.value)}
+                className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+              >
+                <option value="1 vs 1">1 vs 1</option>
+                <option value="Tag Team 2vs2">Tag Team 2vs2</option>
+                <option value="Triple Amenaza">Triple Amenaza</option>
+              </select>
+            </div>
           </div>
 
           <div className="bg-zinc-950 p-3 rounded-xl border border-zinc-800 space-y-2.5">
@@ -988,16 +1419,22 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <select value={luchadorA} onChange={e => setLuchadorA(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white" required>
-              <option value="">Luchador 1...</option>
+              <option value="">{tipoCartelera === 'Tag Team 2vs2' ? 'Equipo 1 - Luchador 1...' : 'Luchador 1...'}</option>
               {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
             </select>
             <select value={luchadorB} onChange={e => setLuchadorB(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white" required>
-              <option value="">Luchador 2...</option>
+              <option value="">{tipoCartelera === 'Tag Team 2vs2' ? 'Equipo 1 - Luchador 2...' : 'Luchador 2...'}</option>
               {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
             </select>
-            {tipoCartelera === 'Triple Amenaza' && (
-              <select value={luchadorC} onChange={e => setLuchadorC(e.target.value)} className="sm:col-span-2 p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white" required>
-                <option value="">Luchador 3...</option>
+            {(tipoCartelera === 'Triple Amenaza' || tipoCartelera === 'Tag Team 2vs2') && (
+              <select value={luchadorC} onChange={e => setLuchadorC(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white" required>
+                <option value="">{tipoCartelera === 'Tag Team 2vs2' ? 'Equipo 2 - Luchador 1...' : 'Luchador 3...'}</option>
+                {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
+              </select>
+            )}
+            {tipoCartelera === 'Tag Team 2vs2' && (
+              <select value={luchadorD} onChange={e => setLuchadorD(e.target.value)} className="p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm text-white" required>
+                <option value="">Equipo 2 - Luchador 2...</option>
                 {luchadores.map(l => <option key={l.id} value={l.nombre}>{l.nombre} ({l.manager})</option>)}
               </select>
             )}
@@ -1024,7 +1461,89 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
         )}
       </div>
 
-      {/* BOOKEO SUGERIDO */}
+      {/* 3. CAMBIAR LUCHADOR ASIGNADO A JUGADOR */}
+      <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
+        <h2 className="text-lg font-black uppercase mb-4">🔄 Cambiar Luchador</h2>
+        <form onSubmit={guardarCambioLuchador} className="space-y-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Elegir Jugador</label>
+              <select
+                value={jugadorCambioId}
+                onChange={e => {
+                  setJugadorCambioId(e.target.value);
+                  setNuevoLuchadorSel('');
+                  setNuevoLuchadorCustom('');
+                  setAvisoLuchadorAsignado(false);
+                }}
+                className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+                required
+              >
+                <option value="">Seleccionar jugador...</option>
+                {luchadores.map(l => (
+                  <option key={l.id} value={l.id}>
+                    {l.manager} (Actual: {l.nombre})
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Nuevo Luchador</label>
+              <select
+                value={nuevoLuchadorSel}
+                onChange={e => manejarSeleccionNuevoLuchador(e.target.value)}
+                className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+                required
+              >
+                <option value="">Elegir luchador...</option>
+                <option value="__NINGUNO__">🚫 Ninguno (Baja de jugador)</option>
+                {opcionesRosterTodas.map(w => (
+                  <option key={`${w.division}-${w.nombre}`} value={w.nombre}>
+                    {w.nombre} ({w.division})
+                  </option>
+                ))}
+                <option value="__OTRO__">✏️ Otro / Luchador Creado (CAW)...</option>
+              </select>
+            </div>
+          </div>
+
+          {jugadorSeleccionado && (
+            <div className="bg-zinc-950 px-3.5 py-2.5 rounded-xl border border-zinc-800 text-xs flex items-center justify-between">
+              <span className="text-zinc-400">Jugador: <strong className="text-white">{jugadorSeleccionado.manager}</strong></span>
+              <span className="text-zinc-400">Luchador actual: <strong className="text-amber-400">{jugadorSeleccionado.nombre}</strong></span>
+            </div>
+          )}
+
+          {nuevoLuchadorSel === '__OTRO__' && (
+            <input
+              type="text"
+              placeholder="Escribe el nombre del nuevo luchador o CAW..."
+              value={nuevoLuchadorCustom}
+              onChange={e => {
+                const val = e.target.value;
+                setNuevoLuchadorCustom(val);
+                const yaAsignado = luchadores.some(l => l.id !== jugadorCambioId && l.nombre.toLowerCase() === val.trim().toLowerCase());
+                setAvisoLuchadorAsignado(Boolean(val.trim()) && yaAsignado);
+              }}
+              className="w-full p-3 bg-zinc-950 border border-red-500/50 rounded-xl text-sm text-white"
+              required
+            />
+          )}
+
+          {avisoLuchadorAsignado && (
+            <div className="bg-red-950/40 border border-red-500/50 text-red-300 text-xs font-bold px-3.5 py-2.5 rounded-xl">
+              ⚠️ Luchador asignado
+            </div>
+          )}
+
+          <button type="submit" className="w-full bg-red-600 hover:bg-red-700 font-bold py-3 rounded-xl text-sm uppercase">
+            Guardar Cambio de Luchador
+          </button>
+        </form>
+      </div>
+
+      {/* 4. BOOKEO SUGERIDO */}
       <div className="bg-zinc-900 p-6 rounded-2xl border border-red-900/50">
         <h2 className="text-lg font-black uppercase text-red-400 mb-4">🎬 Bookeo Sugerido para Admins</h2>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -1060,7 +1579,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
         </div>
       </div>
 
-      {/* INSCRIBIR LUCHADOR CON ROSTER WWE 2K26 */}
+      {/* 5. INSCRIBIR LUCHADOR CON ROSTER WWE 2K26 */}
       <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
         <h2 className="text-lg font-black uppercase mb-4">➕ Inscribir Luchador al Roster</h2>
         <form onSubmit={agregarLuchador} className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -1112,7 +1631,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
         </form>
       </div>
 
-      {/* ASIGNAR CAMPEÓN MANUAL */}
+      {/* 6. ASIGNAR CAMPEÓN MANUAL */}
       <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
         <h2 className="text-lg font-black uppercase mb-4">🏆 Asignar Campeón Manualmente</h2>
         <form onSubmit={asignarCampeon} className="space-y-3">
@@ -1132,20 +1651,23 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera }) {
         </form>
       </div>
 
-      {/* ELIMINAR REGISTROS */}
+      {/* 7. ELIMINAR REGISTROS */}
       <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800">
         <h2 className="text-lg font-black uppercase mb-4">🗑️ Eliminar Luchas (Duplicados)</h2>
         <div className="space-y-2 max-h-80 overflow-y-auto">
-          {[...luchas].reverse().map(m => (
-            <div key={m.id} className="flex justify-between items-center bg-zinc-950 p-3 rounded-xl border border-zinc-800 text-xs">
-              <div>
-                <div className="font-bold text-red-400">{m.evento} • {m.tipo}</div>
-                <div className="text-white font-semibold">🏆 {m.ganador} vs {(m.perdedores || []).map(p => p.nombre).join(', ')}</div>
-                <div className="text-[10px] text-zinc-500">{m.fecha ? new Date(m.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : ''}</div>
+          {[...luchas].reverse().map(m => {
+            const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
+            return (
+              <div key={m.id} className="flex justify-between items-center bg-zinc-950 p-3 rounded-xl border border-zinc-800 text-xs">
+                <div>
+                  <div className="font-bold text-red-400">{m.evento} • {m.tipo}</div>
+                  <div className="text-white font-semibold">🏆 {ganadores.join(' y ')} vs {(m.perdedores || []).map(p => p.nombre).join(', ')}</div>
+                  <div className="text-[10px] text-zinc-500">{m.fecha ? new Date(m.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : ''}</div>
+                </div>
+                <button onClick={() => borrarLucha(m.id)} className="bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white font-bold px-3 py-1.5 rounded-lg">Eliminar</button>
               </div>
-              <button onClick={() => borrarLucha(m.id)} className="bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white font-bold px-3 py-1.5 rounded-lg">Eliminar</button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </div>
     </div>
