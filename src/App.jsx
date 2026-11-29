@@ -379,7 +379,7 @@ function VistaCampeones({ campeones, luchadores }) {
   );
 }
 
-// 1B. VISTA CARTELERA (SIEMPRE MUESTRA LA CARTELERA MÁS RECIENTE O HABILITADA)
+// 1B. VISTA CARTELERA
 function VistaCartelera({ cartelera, luchadores, shows }) {
   const cardRef = useRef(null);
 
@@ -569,26 +569,27 @@ function VistaRoster({ luchas, luchadores }) {
   );
 }
 
-// 2. VISTA RANKING
+// 2. VISTA RANKING (DIVIDIDO EN RANKING MASCULINO Y RANKING FEMENINO)
 function VistaRanking({ luchas, luchadores }) {
-  const [filtro, setFiltro] = useState('Todos');
   const [expandido, setExpandido] = useState(null);
 
-  const tabla = calcularEstadisticasLuchadores(luchas, luchadores)
-    .filter(l => filtro === 'Todos' || l.division === filtro)
-    .sort((a, b) => b.pts - a.pts || b.w - a.w || b.finishers - a.finishers);
+  const stats = calcularEstadisticasLuchadores(luchas, luchadores);
 
-  return (
+  const ordenarDivision = (div) =>
+    stats
+      .filter(l => l.division === div)
+      .sort((a, b) => b.pts - a.pts || b.w - a.w || b.finishers - a.finishers);
+
+  const rankingMasculino = ordenarDivision('Masculino');
+  const rankingFemenino = ordenarDivision('Femenino');
+
+  const renderTablaDivision = (titulo, badgeTexto, badgeEstilo, tabla) => (
     <div className="bg-zinc-900 rounded-2xl shadow-2xl border border-zinc-800 overflow-hidden">
-      <div className="p-4 border-b border-zinc-800 flex flex-col sm:flex-row items-center justify-between gap-3">
-        <h2 className="text-lg font-black uppercase tracking-wide">📊 Ranking SWD</h2>
-        <div className="flex bg-zinc-950 p-1 rounded-xl border border-zinc-800">
-          {['Todos', 'Masculino', 'Femenino'].map(f => (
-            <button key={f} onClick={() => setFiltro(f)} className={`px-3 py-1 rounded-lg text-xs font-bold transition-all ${filtro === f ? 'bg-red-600 text-white' : 'text-zinc-400 hover:text-white'}`}>
-              {f}
-            </button>
-          ))}
-        </div>
+      <div className="p-4 border-b border-zinc-800 bg-zinc-950/70 flex items-center justify-between gap-2">
+        <h3 className="text-base font-black uppercase tracking-wide text-white">{titulo}</h3>
+        <span className={`text-[10px] font-black px-2.5 py-0.5 rounded-full ${badgeEstilo}`}>
+          {badgeTexto}
+        </span>
       </div>
 
       <div className="flex text-[10px] font-bold text-zinc-500 bg-zinc-950/60 py-2.5 px-3 items-center uppercase">
@@ -616,7 +617,7 @@ function VistaRanking({ luchas, luchadores }) {
                       {fila.nombre} {i === 0 && '👑'}
                     </div>
                     <div className="text-[11px] text-zinc-400 truncate leading-tight">
-                      {fila.manager} • <span className="text-zinc-500">{fila.division}</span>
+                      {fila.manager}
                     </div>
                   </div>
                 </div>
@@ -670,9 +671,33 @@ function VistaRanking({ luchas, luchadores }) {
       </div>
     </div>
   );
+
+  return (
+    <div className="space-y-6">
+      <div className="text-center">
+        <h2 className="text-xl font-black uppercase tracking-wider text-zinc-100">📊 Ranking SWD</h2>
+        <p className="text-xs text-zinc-400 mt-1">Clasificación dividida por división masculina y femenina</p>
+      </div>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">
+        {renderTablaDivision(
+          'Ranking Masculino',
+          `${rankingMasculino.length} Luchadores`,
+          'bg-red-600/20 text-red-400 border border-red-500/30',
+          rankingMasculino
+        )}
+        {renderTablaDivision(
+          'Ranking Femenino',
+          `${rankingFemenino.length} Luchadoras`,
+          'bg-amber-500/20 text-amber-300 border border-amber-500/30',
+          rankingFemenino
+        )}
+      </div>
+    </div>
+  );
 }
 
-// 3. VISTA RESULTADOS (DEL SHOW MÁS RECIENTE HACIA ATRÁS + BOTÓN "VER MATCH")
+// 3. VISTA RESULTADOS
 function VistaResultados({ luchas, shows }) {
   const ordenShows = new Map();
   shows.forEach((s, idx) => {
@@ -1083,6 +1108,14 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [reportesActivosNuevo, setReportesActivosNuevo] = useState(true);
   const [avisoShowRepetido, setAvisoShowRepetido] = useState(false);
 
+  // Estado para modificar un show existente
+  const [editShowId, setEditShowId] = useState(null);
+  const [editNombreShow, setEditNombreShow] = useState('');
+  const [editFechaInicio, setEditFechaInicio] = useState('');
+  const [editFechaFin, setEditFechaFin] = useState('');
+  const [editReportesActivos, setEditReportesActivos] = useState(true);
+  const [avisoEditRepetido, setAvisoEditRepetido] = useState(false);
+
   useEffect(() => {
     setNombreShow(`SWD Show #${shows.length + 1}`);
   }, [shows.length]);
@@ -1150,6 +1183,46 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     setFechaFin('');
     setReportesActivosNuevo(true);
     alert(`✅ ${limpio} creado correctamente.`);
+  };
+
+  const iniciarEdicionShow = (showObj) => {
+    setEditShowId(showObj.id);
+    setEditNombreShow(showObj.nombre || '');
+    setEditFechaInicio(showObj.fechaInicio || '');
+    setEditFechaFin(showObj.fechaFin || '');
+    setEditReportesActivos(showObj.reportesHabilitados !== false);
+    setAvisoEditRepetido(false);
+  };
+
+  const guardarEdicionShow = async (e, showId) => {
+    e.preventDefault();
+    const limpio = editNombreShow.trim();
+    if (!limpio) return;
+
+    const yaExisteEnOtro = shows.some(
+      s => s.id !== showId && s.nombre.trim().toLowerCase() === limpio.toLowerCase()
+    );
+    if (yaExisteEnOtro) {
+      setAvisoEditRepetido(true);
+      return;
+    }
+
+    setAvisoEditRepetido(false);
+    await updateDoc(doc(db, 'shows', showId), {
+      nombre: limpio,
+      fechaInicio: editFechaInicio || null,
+      fechaFin: editFechaFin || null,
+      reportesHabilitados: editReportesActivos
+    });
+    setEditShowId(null);
+    alert(`✏️ Show actualizado a "${limpio}".`);
+  };
+
+  const eliminarShow = async (showObj) => {
+    if (window.confirm(`¿Eliminar "${showObj.nombre}"? Esta acción no borra luchas ya reportadas.`)) {
+      if (editShowId === showObj.id) setEditShowId(null);
+      await deleteDoc(doc(db, 'shows', showObj.id));
+    }
   };
 
   const alternarReportesShow = async (showObj) => {
@@ -1387,31 +1460,122 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
         </form>
 
         {shows.length > 0 && (
-          <div className="pt-3 border-t border-zinc-800 space-y-2">
+          <div className="pt-3 border-t border-zinc-800 space-y-2.5">
             <div className="text-[10px] font-black uppercase text-zinc-400">Shows creados (Habilitar / Deshabilitar reportes)</div>
             {shows.map(s => {
               const habilitado = s.reportesHabilitados !== false;
+              const editandoEste = editShowId === s.id;
+
               return (
-                <div key={s.id} className="flex flex-wrap justify-between items-center gap-2 bg-zinc-950 px-3.5 py-2.5 rounded-xl border border-zinc-800 text-xs">
-                  <div>
-                    <div className="font-bold text-white">{s.nombre}</div>
-                    {(s.fechaInicio || s.fechaFin) && (
-                      <div className="text-[10px] text-zinc-500">
-                        Periodo ref.: {s.fechaInicio || '—'} al {s.fechaFin || '—'}
-                      </div>
-                    )}
+                <div key={s.id} className="bg-zinc-950 px-3.5 py-3 rounded-xl border border-zinc-800 text-xs space-y-3">
+                  <div className="flex flex-wrap justify-between items-center gap-2">
+                    <div>
+                      <div className="font-bold text-white text-sm">{s.nombre}</div>
+                      {(s.fechaInicio || s.fechaFin) && (
+                        <div className="text-[11px] text-zinc-400 mt-0.5">
+                          Periodo ref.: {s.fechaInicio || '—'} al {s.fechaFin || '—'}
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => alternarReportesShow(s)}
+                        className={`px-3 py-1.5 rounded-lg font-black text-[11px] uppercase transition-all ${
+                          habilitado
+                            ? 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-600 hover:text-white'
+                            : 'bg-zinc-800 text-zinc-400 border border-zinc-700 hover:bg-zinc-700 hover:text-white'
+                        }`}
+                      >
+                        {habilitado ? '✅ Reportes Habilitados' : '🔒 Reportes Deshabilitados'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => (editandoEste ? setEditShowId(null) : iniciarEdicionShow(s))}
+                        className="px-3 py-1.5 rounded-lg font-bold text-[11px] uppercase bg-zinc-800 text-zinc-200 hover:bg-zinc-700 border border-zinc-700 transition-colors"
+                      >
+                        {editandoEste ? 'Cerrar' : 'Modificar show'}
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => eliminarShow(s)}
+                        className="px-3 py-1.5 rounded-lg font-bold text-[11px] uppercase bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white border border-red-500/30 transition-colors"
+                      >
+                        Eliminar show
+                      </button>
+                    </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => alternarReportesShow(s)}
-                    className={`px-3 py-1.5 rounded-lg font-black text-[11px] uppercase transition-all ${
-                      habilitado
-                        ? 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/40 hover:bg-emerald-600 hover:text-white'
-                        : 'bg-zinc-800 text-zinc-400 border border-zinc-700 hover:bg-zinc-700 hover:text-white'
-                    }`}
-                  >
-                    {habilitado ? '✅ Reportes Habilitados' : '🔒 Reportes Deshabilitados'}
-                  </button>
+
+                  {editandoEste && (
+                    <form onSubmit={(e) => guardarEdicionShow(e, s.id)} className="pt-3 border-t border-zinc-800 space-y-3">
+                      <div>
+                        <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Nuevo título del show</label>
+                        <input
+                          type="text"
+                          value={editNombreShow}
+                          onChange={e => { setEditNombreShow(e.target.value); setAvisoEditRepetido(false); }}
+                          className="w-full p-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-xs font-bold text-white"
+                          required
+                        />
+                        {avisoEditRepetido && (
+                          <p className="text-[11px] font-bold text-red-400 mt-1">
+                            ⚠️ Show creado anteriormente
+                          </p>
+                        )}
+                      </div>
+
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Inicio (Referencia)</label>
+                          <input
+                            type="date"
+                            value={editFechaInicio}
+                            onChange={e => setEditFechaInicio(e.target.value)}
+                            className="w-full p-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-xs text-white"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Fin (Referencia)</label>
+                          <input
+                            type="date"
+                            value={editFechaFin}
+                            onChange={e => setEditFechaFin(e.target.value)}
+                            className="w-full p-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-xs text-white"
+                          />
+                        </div>
+                        <div className="flex items-end">
+                          <label className="w-full flex items-center gap-2 bg-zinc-900 p-2.5 rounded-xl border border-zinc-700 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={editReportesActivos}
+                              onChange={e => setEditReportesActivos(e.target.checked)}
+                              className="w-4 h-4 accent-red-600"
+                            />
+                            <span className="text-xs font-bold text-zinc-200">Habilitar reportes</span>
+                          </label>
+                        </div>
+                      </div>
+
+                      <div className="flex justify-end gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setEditShowId(null)}
+                          className="px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-zinc-300 font-bold text-xs uppercase"
+                        >
+                          Cancelar
+                        </button>
+                        <button
+                          type="submit"
+                          className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white font-black text-xs uppercase"
+                        >
+                          Guardar cambios
+                        </button>
+                      </div>
+                    </form>
+                  )}
                 </div>
               );
             })}
