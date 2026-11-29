@@ -59,6 +59,30 @@ const TITULOS_SWD = [
   { id: 'extremo', nombre: 'Campeonato de Lucha Extrema', division: 'Abierto', color: 'from-red-600 to-orange-600' }
 ];
 
+// Logo oficial de la liga con respaldo automático entre extensiones
+function LogoLigaSWD({ className = 'h-32 sm:h-40 w-auto mx-auto' }) {
+  const [extIdx, setExtIdx] = useState(0);
+  const [oculto, setOculto] = useState(false);
+  const extensiones = ['png', 'jpg', 'jpeg', 'webp'];
+
+  if (oculto) return null;
+
+  return (
+    <img
+      src={`/swd-logo.${extensiones[extIdx]}`}
+      alt="SWD Wrestling 2K26"
+      onError={() => {
+        if (extIdx + 1 < extensiones.length) {
+          setExtIdx(extIdx + 1);
+        } else {
+          setOculto(true);
+        }
+      }}
+      className={`${className} object-contain select-none drop-shadow-[0_10px_25px_rgba(220,38,38,0.45)]`}
+    />
+  );
+}
+
 // Convierte un nombre como "El Hijo del Vikingo" o "CM Punk" a slug "el-hijo-del-vikingo"
 const crearSlug = (nombre = '') =>
   nombre
@@ -142,14 +166,15 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-zinc-950 font-sans text-zinc-100 pb-12">
-      <header className="bg-gradient-to-b from-red-950 via-zinc-900 to-zinc-950 border-b border-red-900/40 shadow-2xl pb-6 pt-8 px-4 mb-6">
+      <header className="bg-gradient-to-b from-red-950 via-zinc-900 to-zinc-950 border-b border-red-900/40 shadow-2xl pb-6 pt-6 px-4 mb-6">
         <div className="max-w-4xl mx-auto text-center">
-          <div className="inline-block bg-red-600/20 px-4 py-1 rounded-full text-red-400 text-[10px] font-black tracking-[0.25em] mb-2 border border-red-500/30 uppercase">
-            WWE 2K26 • LIGA OFICIAL
+          <div className="mb-4 flex flex-col items-center">
+            <LogoLigaSWD className="h-32 sm:h-40 w-auto mx-auto" />
+            <span className="mt-2 inline-block bg-red-600/20 px-4 py-1 rounded-full text-red-400 text-[10px] font-black tracking-[0.25em] border border-red-500/30 uppercase">
+              LIGA OFICIAL
+            </span>
           </div>
-          <h1 className="text-4xl md:text-5xl font-black uppercase tracking-tighter mb-6 italic">
-            SWD <span className="text-red-500">WRESTLING</span>
-          </h1>
+
           <nav className="flex flex-wrap justify-center gap-1.5 bg-zinc-900/90 p-2 rounded-2xl mx-auto max-w-3xl border border-zinc-800">
             <button onClick={() => setVista('campeones')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'campeones' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>🏆 Títulos</button>
             <button onClick={() => setVista('cartelera')} className={`px-3 py-2.5 rounded-xl text-[11px] sm:text-sm font-bold transition-all flex-grow ${vista === 'cartelera' ? 'bg-red-600 text-white shadow-lg shadow-red-600/30' : 'text-zinc-400 hover:text-white hover:bg-zinc-800'}`}>📋 Cartelera</button>
@@ -250,9 +275,9 @@ function VistaCartelera({ cartelera, luchadores }) {
   return (
     <div className="space-y-5">
       <div ref={cardRef} className="bg-gradient-to-b from-zinc-900 via-zinc-950 to-black rounded-3xl border border-red-900/50 p-5 sm:p-6 shadow-2xl space-y-5">
-        <div className="text-center border-b border-zinc-800 pb-4">
-          <div className="text-[10px] font-black tracking-[0.25em] text-red-500 uppercase">SWD WRESTLING • MATCH CARD</div>
-          <h2 className="text-2xl font-black uppercase tracking-tight text-white mt-1">📋 Cartelera Oficial</h2>
+        <div className="text-center border-b border-zinc-800 pb-4 flex flex-col items-center">
+          <LogoLigaSWD className="h-20 w-auto mx-auto mb-1" />
+          <h2 className="text-xl font-black uppercase tracking-tight text-white">📋 Cartelera Oficial</h2>
         </div>
 
         {cartelera.length === 0 ? (
@@ -650,8 +675,8 @@ function TarjetaLucha({ lucha, setVista }) {
   return (
     <div className="flex flex-col items-center">
       <div ref={ref} className="w-full max-w-sm bg-gradient-to-b from-zinc-900 via-zinc-950 to-black text-white p-6 rounded-3xl border-2 border-red-600/60 shadow-2xl">
-        <div className="text-center mb-4">
-          <div className="text-[10px] font-black tracking-[0.25em] text-red-500 uppercase">SWD WRESTLING • WWE 2K26</div>
+        <div className="text-center mb-4 flex flex-col items-center">
+          <LogoLigaSWD className="h-14 w-auto mx-auto mb-1" />
           <div className="text-lg font-black uppercase mt-1">{lucha.evento}</div>
           <div className="text-[10px] text-zinc-400 font-bold uppercase">{lucha.tipo} • Victoria vía Pinfall</div>
         </div>
