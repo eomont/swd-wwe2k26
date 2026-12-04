@@ -1,5 +1,4 @@
 import React, { useState, useEffect, useRef } from 'react';
-import html2canvas from 'html2canvas';
 import { initializeApp } from 'firebase/app';
 import { getFirestore, collection, addDoc, deleteDoc, doc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 
@@ -15,6 +14,39 @@ const firebaseConfig = {
 
 const app = initializeApp(firebaseConfig);
 const db = getFirestore(app);
+
+// TEMÁTICAS OFICIALES DE SHOWS SWD
+const TEMATICAS_SHOW = [
+  "RAW",
+  "Smackdown",
+  "Main Event",
+  "Wrestlemania",
+  "Royal Rumble",
+  "Elimination Chamber",
+  "Backlash",
+  "Money in the Bank",
+  "Summerslam",
+  "Clash in SWD",
+  "Crown Jewel",
+  "Survivor Series",
+  "Bad Blood",
+  "Wrestlepalooza",
+  "Hell in a Cell",
+  "Halloween Havoc"
+];
+
+// ESTIPULACIONES DE LUCHA SWD
+const ESTIPULACIONES_LUCHA = [
+  "Normal Match",
+  "Extreme Rules",
+  "Falls count anywhere",
+  "TLC",
+  "Hell in a Cell",
+  "Steel Cage",
+  "Ladder",
+  "Dumpster",
+  "Brawl"
+];
 
 // ROSTER WWE 2K26 (Ordenado alfabéticamente por división)
 const ROSTER_WWE2K26 = {
@@ -194,12 +226,17 @@ const crearSlug = (nombre = '') =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
+function obtenerRutasRender(nombre = '') {
+  const slug = crearSlug(nombre);
+  if (!slug) return [];
+  return ['png', 'jpg', 'jpeg', 'webp'].map(ext => `/renders/${slug}.${ext}`);
+}
+
 function RenderLuchador({ nombre, className = 'w-24 h-24' }) {
   const [extIdx, setExtIdx] = useState(0);
   const [sinFoto, setSinFoto] = useState(false);
 
-  const slug = crearSlug(nombre);
-  const extensiones = ['png', 'jpg', 'jpeg', 'webp'];
+  const candidatos = React.useMemo(() => obtenerRutasRender(nombre), [nombre]);
 
   useEffect(() => {
     setExtIdx(0);
@@ -213,7 +250,7 @@ function RenderLuchador({ nombre, className = 'w-24 h-24' }) {
     .map(p => p[0].toUpperCase())
     .join('');
 
-  if (sinFoto || !slug) {
+  if (sinFoto || extIdx >= candidatos.length) {
     return (
       <div className={`${className} rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 border border-zinc-700/80 flex items-center justify-center font-black text-xl text-red-400 shadow-inner select-none`}>
         {iniciales}
@@ -221,14 +258,12 @@ function RenderLuchador({ nombre, className = 'w-24 h-24' }) {
     );
   }
 
-  const srcActual = `/renders/${slug}.${extensiones[extIdx]}`;
-
   return (
     <img
-      src={srcActual}
+      src={candidatos[extIdx]}
       alt={nombre}
       onError={() => {
-        if (extIdx + 1 < extensiones.length) {
+        if (extIdx + 1 < candidatos.length) {
           setExtIdx(extIdx + 1);
         } else {
           setSinFoto(true);
@@ -339,10 +374,260 @@ function ordenarLuchasConMultiplesAlFinal(lista, luchadores) {
   });
 }
 
+function calcularSiguienteNumeroTematica(tematica, showsExistentes = []) {
+  const limpiaTematica = (tematica || 'RAW').trim();
+  const prefijo = `SWD ${limpiaTematica} #`.toLowerCase();
+  let maxNum = 0;
+
+  showsExistentes.forEach(s => {
+    const nombreShow = (s.nombre || '').trim();
+    const matchDirecto = nombreShow.toLowerCase().match(new RegExp(`^swd\\s+${limpiaTematica.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*#(\\d+)$`, 'i'));
+    if (matchDirecto) {
+      const n = parseInt(matchDirecto[1], 10);
+      if (!Number.isNaN(n) && n > maxNum) maxNum = n;
+    } else if (s.tematica && s.tematica.toLowerCase() === limpiaTematica.toLowerCase()) {
+      const n = parseInt(s.numeroTematica || 0, 10);
+      if (!Number.isNaN(n) && n > maxNum) maxNum = n;
+    } else if (nombreShow.toLowerCase().startsWith(prefijo)) {
+      const rest = parseInt(nombreShow.slice(prefijo.length), 10);
+      if (!Number.isNaN(rest) && rest > maxNum) maxNum = rest;
+    }
+  });
+
+  return maxNum + 1;
+}
+
+function obtenerEstipulacionConPrioridadNormal(indice, semilla = 0) {
+  const alternativas = ESTIPULACIONES_LUCHA.filter(e => e !== "Normal Match");
+  const hash = Math.abs((indice * 7 + semilla * 13 + 3) % 10);
+  // 70% de prioridad para "Normal Match" (0..6) y 30% de mix (7..9)
+  if (hash < 7) return "Normal Match";
+  return alternativas[(indice + semilla) % alternativas.length];
+}
+
+function cargarImagenSegura(rutas = []) {
+  return new Promise((resolve) => {
+    let idx = 0;
+    const probarSiguiente = () => {
+      if (idx >= rutas.length) {
+        resolve(null);
+        return;
+      }
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => {
+        idx++;
+        probarSiguiente();
+      };
+      img.src = rutas[idx];
+    };
+    probarSiguiente();
+  });
+}
+
+function dibujarImagenCover(ctx, img, x, y, w, h, radius = 24) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, radius);
+  ctx.clip();
+
+  const imgRatio = img.width / img.height;
+  const boxRatio = w / h;
+  let drawW = w;
+  let drawH = h;
+  let offsetX = x;
+  let offsetY = y;
+
+  if (imgRatio > boxRatio) {
+    drawW = h * imgRatio;
+    offsetX = x - (drawW - w) / 2;
+  } else {
+    drawH = w / imgRatio;
+    offsetY = y;
+  }
+
+  ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
+  ctx.restore();
+}
+
+async function generarCanvasTemplateLucha({ item, showObj, buscarManager }) {
+  const width = 1920;
+  const height = 1080;
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  const tematica = showObj?.tematica || '';
+  const slugTematica = crearSlug(tematica);
+  const esSmackdown =
+    tematica.toLowerCase().includes('smackdown') ||
+    (item.evento || '').toLowerCase().includes('smackdown');
+  const esRaw =
+    tematica.toLowerCase().includes('raw') ||
+    (item.evento || '').toLowerCase().includes('raw');
+
+  const rutasTemplate = [
+    ...(slugTematica ? [`/templates/${slugTematica}.jpg`, `/templates/${slugTematica}.png`, `/templates/${slugTematica}.webp`] : []),
+    ...(esSmackdown ? ['/templates/smackdown.jpg', '/templates/smackdown.png'] : []),
+    ...(esRaw ? ['/templates/raw.jpg', '/templates/raw.png'] : []),
+    '/templates/default.jpg',
+    '/templates/default.png'
+  ];
+
+  const bgTemplate = await cargarImagenSegura(rutasTemplate);
+
+  if (bgTemplate) {
+    ctx.drawImage(bgTemplate, 0, 0, width, height);
+  } else {
+    const grad = ctx.createLinearGradient(0, 0, width, height);
+    if (esSmackdown) {
+      grad.addColorStop(0, '#07142b');
+      grad.addColorStop(0.5, '#0b2554');
+      grad.addColorStop(1, '#050811');
+    } else {
+      grad.addColorStop(0, '#290707');
+      grad.addColorStop(0.5, '#590d0d');
+      grad.addColorStop(1, '#09090b');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, width, height);
+
+    // Franja inferior de respaldo si no hay imagen de template cargada
+    ctx.fillStyle = 'rgba(15, 18, 26, 0.9)';
+    ctx.fillRect(0, height - 150, width, 150);
+  }
+
+  const participantes = item.participantes || [];
+  const estipulacionTexto = item.estipulacion || 'Normal Match';
+
+  const dibujarLuchadorLateral = async (nombreLuchador, lado) => {
+    if (!nombreLuchador) return;
+    const esIzq = lado === 'izq';
+    const renderW = 340;
+    const renderH = 380;
+    const renderY = 235;
+    const renderX = esIzq ? 130 : width - 130 - renderW;
+
+    const imgRender = await cargarImagenSegura(obtenerRutasRender(nombreLuchador));
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+    ctx.shadowBlur = 24;
+    ctx.shadowOffsetY = 10;
+
+    if (imgRender) {
+      dibujarImagenCover(ctx, imgRender, renderX, renderY, renderW, renderH, 28);
+    } else {
+      ctx.fillStyle = 'rgba(20, 20, 25, 0.92)';
+      ctx.beginPath();
+      ctx.roundRect(renderX, renderY, renderW, renderH, 28);
+      ctx.fill();
+
+      ctx.fillStyle = '#f87171';
+      ctx.font = '900 96px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const ini = nombreLuchador.split(/\s+/).slice(0, 2).map(p => p[0] || '').join('').toUpperCase();
+      ctx.fillText(ini, renderX + renderW / 2, renderY + renderH / 2);
+    }
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(renderX, renderY, renderW, renderH, 28);
+    ctx.stroke();
+    ctx.restore();
+
+    // Nombre del luchador (resaltado) y jugador (visible debajo, más sobrio)
+    const textoCentroX = renderX + renderW / 2;
+    const nombreY = renderY + renderH + 56;
+    const jugadorY = nombreY + 46;
+
+    ctx.save();
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
+    ctx.shadowBlur = 14;
+    ctx.shadowOffsetY = 4;
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = '900 44px sans-serif';
+    ctx.fillText(nombreLuchador, textoCentroX, nombreY, renderW + 140);
+
+    const managerTexto = buscarManager(nombreLuchador);
+    ctx.fillStyle = 'rgba(228, 228, 231, 0.85)';
+    ctx.font = '600 24px sans-serif';
+    ctx.fillText(`Jugador: ${managerTexto}`, textoCentroX, jugadorY, renderW + 140);
+    ctx.restore();
+  };
+
+  if (participantes.length === 2) {
+    await dibujarLuchadorLateral(participantes[0], 'izq');
+    await dibujarLuchadorLateral(participantes[1], 'der');
+  } else if (participantes.length >= 3) {
+    // Izquierda: primer luchador; Derecha: segundo y tercero apilados sin tapar el VS central
+    await dibujarLuchadorLateral(participantes[0], 'izq');
+
+    const extraX = width - 410;
+    const extraW = 280;
+    const extraH = 210;
+    const extraY1 = 195;
+    const extraY2 = 450;
+
+    for (let idx = 1; idx < Math.min(participantes.length, 3); idx++) {
+      const pName = participantes[idx];
+      const yBox = idx === 1 ? extraY1 : extraY2;
+      const imgP = await cargarImagenSegura(obtenerRutasRender(pName));
+
+      ctx.save();
+      ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
+      ctx.shadowBlur = 18;
+      if (imgP) {
+        dibujarImagenCover(ctx, imgP, extraX, yBox, extraW, extraH, 22);
+      } else {
+        ctx.fillStyle = 'rgba(24, 24, 27, 0.92)';
+        ctx.beginPath();
+        ctx.roundRect(extraX, yBox, extraW, extraH, 22);
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(extraX, yBox, extraW, extraH, 22);
+      ctx.stroke();
+
+      ctx.textAlign = 'center';
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 28px sans-serif';
+      ctx.fillText(pName, extraX + extraW / 2, yBox + extraH + 28, extraW + 90);
+
+      ctx.fillStyle = 'rgba(228, 228, 231, 0.85)';
+      ctx.font = '600 18px sans-serif';
+      ctx.fillText(`Jugador: ${buscarManager(pName)}`, extraX + extraW / 2, yBox + extraH + 54, extraW + 90);
+      ctx.restore();
+    }
+  }
+
+  // Espacio inferior del template: únicamente el tipo de estipulación centrado
+  ctx.save();
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
+  ctx.shadowBlur = 12;
+  ctx.fillStyle = '#ffffff';
+  ctx.font = '900 42px sans-serif';
+  ctx.fillText(estipulacionTexto, width / 2, height - 76, 900);
+  ctx.restore();
+
+  return canvas;
+}
+
 function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
   const participantes = item.participantes || [];
   const tituloObj = TITULOS_SWD.find(t => t.id === item.tituloId);
-  const esTriple = participantes.length === 3;
+  const estipulacionTexto = item.estipulacion || 'Normal Match';
 
   return (
     <div
@@ -356,8 +641,8 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
             {item.evento || 'SWD Show'}
           </span>
         </div>
-        <span className="text-[10px] font-black bg-zinc-800 text-zinc-100 px-3 py-1 rounded-full uppercase tracking-wider flex-shrink-0">
-          {item.tipo || (esTriple ? 'Triple Amenaza' : '1 vs 1')}
+        <span className="text-[10px] font-black bg-zinc-800 text-amber-300 border border-amber-500/30 px-3 py-1 rounded-full uppercase tracking-wider flex-shrink-0">
+          {estipulacionTexto}
         </span>
       </div>
 
@@ -378,8 +663,8 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
               <div className="text-sm font-black text-white leading-snug break-words">
                 {participantes[0]}
               </div>
-              <div className="text-[11px] font-semibold text-red-400 leading-snug break-words mt-0.5">
-                Jugador: <span className="text-zinc-200">{buscarManager(participantes[0])}</span>
+              <div className="text-[11px] font-medium text-zinc-400 leading-snug break-words mt-0.5">
+                Jugador: <span className="text-zinc-300">{buscarManager(participantes[0])}</span>
               </div>
             </div>
           </div>
@@ -394,8 +679,8 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
               <div className="text-sm font-black text-white leading-snug break-words">
                 {participantes[1]}
               </div>
-              <div className="text-[11px] font-semibold text-red-400 leading-snug break-words mt-0.5">
-                Jugador: <span className="text-zinc-200">{buscarManager(participantes[1])}</span>
+              <div className="text-[11px] font-medium text-zinc-400 leading-snug break-words mt-0.5">
+                Jugador: <span className="text-zinc-300">{buscarManager(participantes[1])}</span>
               </div>
             </div>
           </div>
@@ -416,8 +701,8 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
                   <div className="text-sm font-black text-white leading-snug break-words">
                     {nombreLuchador}
                   </div>
-                  <div className="text-[11px] font-semibold text-red-400 leading-snug break-words mt-0.5">
-                    Jugador: <span className="text-zinc-200">{buscarManager(nombreLuchador)}</span>
+                  <div className="text-[11px] font-medium text-zinc-400 leading-snug break-words mt-0.5">
+                    Jugador: <span className="text-zinc-300">{buscarManager(nombreLuchador)}</span>
                   </div>
                 </div>
               </div>
@@ -563,7 +848,7 @@ function VistaCampeones({ campeones, luchadores }) {
   );
 }
 
-// 1B. VISTA CARTELERA (MULTIPLES AL FINAL POR DIVISION + COMPARTIR TODOS LOS MATCHES)
+// 1B. VISTA CARTELERA
 function VistaCartelera({ cartelera, luchadores, shows }) {
   const singleMatchRefs = useRef({});
   const [compartiendoTodos, setCompartiendoTodos] = useState(false);
@@ -596,26 +881,6 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
   const buscarManager = (nombreLuchador) =>
     luchadores.find(l => l.nombre === nombreLuchador)?.manager || 'Sin asignar';
 
-  const renderizarCanvasDeElemento = async (elemento) => {
-    if (!elemento) return null;
-    const rect = elemento.getBoundingClientRect();
-    const widthObjetivo = Math.ceil(rect.width || elemento.scrollWidth || 720);
-    const heightObjetivo = Math.ceil(rect.height || elemento.scrollHeight || 600);
-
-    return html2canvas(elemento, {
-      useCORS: true,
-      allowTaint: true,
-      backgroundColor: '#09090b',
-      width: widthObjetivo,
-      height: heightObjetivo,
-      windowWidth: document.documentElement.clientWidth,
-      windowHeight: document.documentElement.clientHeight,
-      scale: 3,
-      scrollX: 0,
-      scrollY: 0
-    });
-  };
-
   const canvasABlob = (canvas) =>
     new Promise((resolve) => {
       canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0);
@@ -623,11 +888,13 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
 
   const crearImagenDeLucha = async (item, idx) => {
     const clave = item.id || idx;
-    const el = singleMatchRefs.current[clave];
-    if (!el) return;
     setGenerandoId(clave);
     try {
-      const canvas = await renderizarCanvasDeElemento(el);
+      const canvas = await generarCanvasTemplateLucha({
+        item,
+        showObj: showActivo,
+        buscarManager
+      });
       if (!canvas) return;
       const blob = await canvasABlob(canvas);
       if (!blob) return;
@@ -656,11 +923,11 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
 
       for (let i = 0; i < listaCartelera.length; i++) {
         const item = listaCartelera[i];
-        const clave = item.id || i;
-        const el = singleMatchRefs.current[clave];
-        if (!el) continue;
-
-        const canvas = await renderizarCanvasDeElemento(el);
+        const canvas = await generarCanvasTemplateLucha({
+          item,
+          showObj: showActivo,
+          buscarManager
+        });
         if (!canvas) continue;
         const blob = await canvasABlob(canvas);
         if (!blob) continue;
@@ -686,7 +953,6 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
         } catch {}
       }
 
-      // Respaldo para navegadores que no permiten compartir múltiples archivos directamente: descarga todos en orden
       for (const itemArchivo of archivosGenerados) {
         const link = document.createElement('a');
         link.download = itemArchivo.nombreArchivo;
@@ -1023,7 +1289,9 @@ function VistaResultados({ luchas, shows }) {
                     Ver match
                   </a>
                 )}
-                <span className="text-[10px] font-bold bg-zinc-800 text-zinc-300 px-2.5 py-0.5 rounded-full">{m.tipo} • Pinfall</span>
+                <span className="text-[10px] font-bold bg-zinc-800 text-zinc-300 px-2.5 py-0.5 rounded-full">
+                  {m.estipulacion || m.tipo} • Pinfall
+                </span>
               </div>
             </div>
             {m.esTitular && (
@@ -1155,6 +1423,7 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
     const nuevaLucha = {
       evento: luchaElegida.evento || showDestino.nombre,
       tipo: luchaElegida.tipo || '1 vs 1',
+      estipulacion: luchaElegida.estipulacion || 'Normal Match',
       division: divisionSel,
       esTitular: esTitularLucha,
       tituloId: tituloLuchaId,
@@ -1239,7 +1508,7 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
             ) : (
               luchasDisponiblesDivision.map(item => (
                 <option key={item.id} value={item.id}>
-                  {(item.participantes || []).join(' vs ')} ({item.tipo || '1 vs 1'})
+                  {(item.participantes || []).join(' vs ')} ({item.estipulacion || 'Normal Match'})
                 </option>
               ))
             )}
@@ -1344,15 +1613,35 @@ function TarjetaLucha({ lucha, setVista }) {
   const ganadores = lucha.ganadores && lucha.ganadores.length > 0 ? lucha.ganadores : (lucha.ganador ? [lucha.ganador] : []);
 
   const compartir = async () => {
-    const altoElemento = ref.current?.scrollHeight || 900;
-    const escalaSegura = Math.min(3, Math.max(1.5, 4500 / altoElemento));
-    const canvas = await html2canvas(ref.current, {
-      useCORS: true,
-      allowTaint: true,
-      backgroundColor: '#09090b',
-      scale: escalaSegura,
-      scrollY: -window.scrollY
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 1200;
+    const ctx = canvas.getContext('2d');
+
+    ctx.fillStyle = '#09090b';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'center';
+    ctx.font = '900 40px sans-serif';
+    ctx.fillText(lucha.evento || 'SWD Show', canvas.width / 2, 90);
+
+    ctx.fillStyle = '#fbbf24';
+    ctx.font = '800 28px sans-serif';
+    ctx.fillText(lucha.estipulacion || lucha.tipo || 'Normal Match', canvas.width / 2, 140);
+
+    ctx.fillStyle = '#34d399';
+    ctx.font = '900 34px sans-serif';
+    ctx.fillText(`GANADOR: ${ganadores.join(' y ')}`, canvas.width / 2, 240);
+
+    let yCursor = 340;
+    (lucha.perdedores || []).forEach(p => {
+      ctx.fillStyle = '#e4e4e7';
+      ctx.font = '700 26px sans-serif';
+      ctx.fillText(`Rival: ${p.nombre} • ${p.finishers} Finishers`, canvas.width / 2, yCursor);
+      yCursor += 55;
     });
+
     canvas.toBlob(async (blob) => {
       if (!blob) return;
       const file = new File([blob], 'resultado_swd.png', { type: 'image/png' });
@@ -1373,7 +1662,9 @@ function TarjetaLucha({ lucha, setVista }) {
         <div className="text-center mb-4 flex flex-col items-center">
           <LogoLigaSWD className="h-14 w-auto mx-auto mb-1" />
           <div className="text-lg font-black uppercase mt-1 leading-snug">{lucha.evento}</div>
-          <div className="text-[10px] text-zinc-400 font-bold uppercase">{lucha.tipo} • Victoria vía Pinfall</div>
+          <div className="text-[10px] text-zinc-400 font-bold uppercase">
+            {lucha.estipulacion || lucha.tipo} • Victoria vía Pinfall
+          </div>
         </div>
 
         {lucha.esTitular && (
@@ -1429,27 +1720,34 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [pass, setPass] = useState('');
   const formCarteleraRef = useRef(null);
 
-  const siguienteNumeroShow = shows.length + 1;
-  const [nombreShow, setNombreShow] = useState(`SWD Show #${siguienteNumeroShow}`);
+  // 1.- Crear Show y control de reportes (con Temática y consecutivo sin repetir)
+  const [tematicaShow, setTematicaShow] = useState('RAW');
+  const numeroConsecutivoCalc = calcularSiguienteNumeroTematica(tematicaShow, shows);
+  const [nombreShow, setNombreShow] = useState(`SWD RAW #${numeroConsecutivoCalc}`);
   const [fechaInicio, setFechaInicio] = useState('');
   const [fechaFin, setFechaFin] = useState('');
   const [reportesActivosNuevo, setReportesActivosNuevo] = useState(true);
   const [avisoShowRepetido, setAvisoShowRepetido] = useState(false);
 
+  useEffect(() => {
+    const sigNum = calcularSiguienteNumeroTematica(tematicaShow, shows);
+    setNombreShow(`SWD ${tematicaShow} #${sigNum}`);
+    setAvisoShowRepetido(false);
+  }, [tematicaShow, shows]);
+
   const [editShowId, setEditShowId] = useState(null);
+  const [editTematicaShow, setEditTematicaShow] = useState('RAW');
   const [editNombreShow, setEditNombreShow] = useState('');
   const [editFechaInicio, setEditFechaInicio] = useState('');
   const [editFechaFin, setEditFechaFin] = useState('');
   const [editReportesActivos, setEditReportesActivos] = useState(true);
   const [avisoEditRepetido, setAvisoEditRepetido] = useState(false);
 
-  useEffect(() => {
-    setNombreShow(`SWD Show #${shows.length + 1}`);
-  }, [shows.length]);
-
-  const showMasReciente = shows.length > 0 ? shows[0].nombre : 'SWD Show #1';
+  // 2.- Bookeo sugerido & 3.- Programar Cartelera
+  const showMasReciente = shows.length > 0 ? shows[0].nombre : 'SWD RAW #1';
   const [eventoCartelera, setEventoCartelera] = useState(showMasReciente);
   const [tipoCartelera, setTipoCartelera] = useState('1 vs 1');
+  const [estipulacionCartelera, setEstipulacionCartelera] = useState('Normal Match');
   const [titularCartelera, setTitularCartelera] = useState(false);
   const [tituloCartelera, setTituloCartelera] = useState('world_heavyweight');
   const [luchadorA, setLuchadorA] = useState('');
@@ -1470,18 +1768,22 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     }
   }, [shows]);
 
+  // 4.- Inscribir Luchador al roster
   const [division, setDivision] = useState('Masculino');
   const [nombre, setNombre] = useState('');
   const [nombreCustom, setNombreCustom] = useState('');
   const [manager, setManager] = useState('');
 
+  // 5.- Cambiar Luchador
   const [jugadorCambioId, setJugadorCambioId] = useState('');
   const [nuevoLuchadorSel, setNuevoLuchadorSel] = useState('');
   const [nuevoLuchadorCustom, setNuevoLuchadorCustom] = useState('');
   const [avisoLuchadorAsignado, setAvisoLuchadorAsignado] = useState(false);
 
+  // 6.- Eliminar Jugador
   const [jugadorEliminarId, setJugadorEliminarId] = useState('');
 
+  // 7.- Asignar campeón
   const [tituloSel, setTituloSel] = useState('world_heavyweight');
   const [campeonSel, setCampeonSel] = useState('');
 
@@ -1574,6 +1876,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             participantes: trio,
             div,
             tipo: 'Triple Amenaza',
+            estipulacion: obtenerEstipulacionConPrioridadNormal(sugeridas.length, semillaPropuesta),
             esTitular: false,
             tituloId: tituloInicial
           });
@@ -1602,6 +1905,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             participantes: [a, rivalFinal],
             div,
             tipo: '1 vs 1',
+            estipulacion: obtenerEstipulacionConPrioridadNormal(sugeridas.length, semillaPropuesta),
             esTitular: false,
             tituloId: tituloInicial
           });
@@ -1672,6 +1976,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     setDraftPropuesta({
       ...prop,
       participantes: partes,
+      estipulacion: prop.estipulacion || 'Normal Match',
       tituloId: tituloValido
     });
   };
@@ -1702,6 +2007,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     const parts = sug.participantes || [];
     setEventoCartelera(showMasReciente);
     setTipoCartelera(sug.tipo || '1 vs 1');
+    setEstipulacionCartelera(sug.estipulacion || 'Normal Match');
     setTitularCartelera(Boolean(sug.esTitular));
     setTituloCartelera(sug.tituloId || obtenerTitulosElegibles(sug.div, sug.tipo)[0]?.id || 'world_heavyweight');
     setLuchadorA(parts[0] || '');
@@ -1734,6 +2040,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
         await addDoc(collection(db, 'cartelera'), {
           evento: eventoDestino,
           tipo: sug.tipo || (parts.length >= 3 ? 'Triple Amenaza' : '1 vs 1'),
+          estipulacion: sug.estipulacion || 'Normal Match',
           esTitular: esTitularSug,
           tituloId: esTitularSug ? (sug.tituloId || obtenerTitulosElegibles(sug.div, sug.tipo)[0]?.id || null) : null,
           participantes: parts,
@@ -1760,8 +2067,11 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     }
 
     setAvisoShowRepetido(false);
+    const numTem = calcularSiguienteNumeroTematica(tematicaShow, shows);
     await addDoc(collection(db, 'shows'), {
       nombre: limpio,
+      tematica: tematicaShow,
+      numeroTematica: numTem,
       fechaInicio: fechaInicio || null,
       fechaFin: fechaFin || null,
       reportesHabilitados: reportesActivosNuevo,
@@ -1775,6 +2085,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
 
   const iniciarEdicionShow = (showObj) => {
     setEditShowId(showObj.id);
+    setEditTematicaShow(showObj.tematica || 'RAW');
     setEditNombreShow(showObj.nombre || '');
     setEditFechaInicio(showObj.fechaInicio || '');
     setEditFechaFin(showObj.fechaFin || '');
@@ -1798,6 +2109,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     setAvisoEditRepetido(false);
     await updateDoc(doc(db, 'shows', showId), {
       nombre: limpio,
+      tematica: editTematicaShow,
       fechaInicio: editFechaInicio || null,
       fechaFin: editFechaFin || null,
       reportesHabilitados: editReportesActivos
@@ -1925,6 +2237,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
       await addDoc(collection(db, 'cartelera'), {
         evento: eventoCartelera.trim() || showMasReciente,
         tipo: tipoCartelera,
+        estipulacion: estipulacionCartelera || 'Normal Match',
         esTitular: titularCartelera,
         tituloId: titularCartelera ? tituloCartelera : null,
         participantes: lista,
@@ -2020,7 +2333,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
         onClick={e => e.stopPropagation()}
         className="mt-2.5 pt-2.5 border-t border-zinc-800 space-y-2.5 text-left"
       >
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
           <div>
             <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Tipo de lucha</label>
             <select
@@ -2047,6 +2360,20 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
               <option value="Triple Amenaza">Triple Amenaza</option>
             </select>
           </div>
+
+          <div>
+            <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Estipulación</label>
+            <select
+              value={draftPropuesta.estipulacion || 'Normal Match'}
+              onChange={e => setDraftPropuesta({ ...draftPropuesta, estipulacion: e.target.value })}
+              className="w-full p-2 bg-zinc-950 border border-zinc-700 rounded-lg text-xs text-white"
+            >
+              {ESTIPULACIONES_LUCHA.map(est => (
+                <option key={est} value={est}>{est}</option>
+              ))}
+            </select>
+          </div>
+
           <div>
             <label className="flex items-center gap-1.5 text-[10px] font-bold text-amber-400 uppercase mb-1">
               <input
@@ -2148,7 +2475,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                     <div className="min-w-0">
                       <div className="font-bold text-white break-words">{textoRivalidad}</div>
                       <div className="text-[10px] text-zinc-400">
-                        {sug.div} • {sug.tipo}
+                        {sug.div} • {sug.tipo} • <span className="text-amber-300 font-bold">{sug.estipulacion || 'Normal Match'}</span>
                         {sug.esTitular ? ' • 🏆 Titular' : ''}
                       </div>
                     </div>
@@ -2181,8 +2508,21 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
         <h2 className="text-lg font-black uppercase text-red-400">1.- Crear Show y Control de Reportes</h2>
         <form onSubmit={crearShow} className="space-y-3">
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="sm:col-span-3">
-              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Título del Show (Editable)</label>
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Temática</label>
+              <select
+                value={tematicaShow}
+                onChange={e => setTematicaShow(e.target.value)}
+                className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+              >
+                {TEMATICAS_SHOW.map(tem => (
+                  <option key={tem} value={tem}>{tem}</option>
+                ))}
+              </select>
+            </div>
+
+            <div className="sm:col-span-2">
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Nombre del Show (Consecutivo)</label>
               <input
                 type="text"
                 value={nombreShow}
@@ -2246,7 +2586,9 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                 <div key={s.id} className="bg-zinc-950 px-3.5 py-3 rounded-xl border border-zinc-800 text-xs space-y-3">
                   <div className="flex flex-wrap justify-between items-center gap-2">
                     <div className="text-left">
-                      <div className="font-bold text-white text-sm">{s.nombre}</div>
+                      <div className="font-bold text-white text-sm">
+                        {s.nombre} {s.tematica ? <span className="text-xs text-zinc-400 font-semibold">• {s.tematica}</span> : null}
+                      </div>
                       {(s.fechaInicio || s.fechaFin) && (
                         <div className="text-[11px] text-zinc-400 mt-0.5">
                           Periodo ref.: {s.fechaInicio || '—'} al {s.fechaFin || '—'}
@@ -2287,20 +2629,35 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
 
                   {editandoEste && (
                     <form onSubmit={(e) => guardarEdicionShow(e, s.id)} className="pt-3 border-t border-zinc-800 space-y-3">
-                      <div>
-                        <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Nuevo título del show</label>
-                        <input
-                          type="text"
-                          value={editNombreShow}
-                          onChange={e => { setEditNombreShow(e.target.value); setAvisoEditRepetido(false); }}
-                          className="w-full p-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-xs font-bold text-white"
-                          required
-                        />
-                        {avisoEditRepetido && (
-                          <p className="text-[11px] font-bold text-red-400 mt-1">
-                            ⚠️ Show creado anteriormente
-                          </p>
-                        )}
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div>
+                          <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Temática</label>
+                          <select
+                            value={editTematicaShow}
+                            onChange={e => setEditTematicaShow(e.target.value)}
+                            className="w-full p-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-xs font-bold text-white"
+                          >
+                            {TEMATICAS_SHOW.map(tem => (
+                              <option key={tem} value={tem}>{tem}</option>
+                            ))}
+                          </select>
+                        </div>
+
+                        <div className="sm:col-span-2">
+                          <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Nuevo título del show</label>
+                          <input
+                            type="text"
+                            value={editNombreShow}
+                            onChange={e => { setEditNombreShow(e.target.value); setAvisoEditRepetido(false); }}
+                            className="w-full p-2.5 bg-zinc-900 border border-zinc-700 rounded-xl text-xs font-bold text-white"
+                            required
+                          />
+                          {avisoEditRepetido && (
+                            <p className="text-[11px] font-bold text-red-400 mt-1">
+                              ⚠️ Show creado anteriormente
+                            </p>
+                          )}
+                        </div>
                       </div>
 
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
@@ -2374,7 +2731,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800">
-            <h3 className="text-xs font-black uppercase text-zinc-400 mb-2">✨ Luchas Inéditas (Misma División)</h3>
+            <h3 className="text-xs font-black uppercase text-zinc-400 mb-2">✨ Luchas Inéditas (70% Normal Match)</h3>
             {propuestasPersonalizadas.length === 0 ? (
               <p className="text-xs text-zinc-500">Agrega más luchadores o ya se enfrentaron todos.</p>
             ) : (
@@ -2387,7 +2744,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                         <div className="text-left min-w-0">
                           <div className="font-bold text-white break-words">{textoLucha}</div>
                           <div className="text-[10px] text-zinc-500">
-                            {c.div} • {c.tipo}
+                            {c.div} • {c.tipo} • <span className="text-amber-300 font-bold">{c.estipulacion || 'Normal Match'}</span>
                             {c.esTitular ? ' • 🏆 Titular' : ''}
                           </div>
                         </div>
@@ -2480,7 +2837,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
 
         <form onSubmit={agregarACartelera} className="space-y-3 pt-4 border-t border-zinc-800">
           <div className="text-[10px] font-black uppercase text-zinc-400">Agregar / editar una lucha manualmente</div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Show</label>
               <select
@@ -2498,7 +2855,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             </div>
 
             <div>
-              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Estipulación</label>
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Formato</label>
               <select
                 value={tipoCartelera}
                 onChange={e => setTipoCartelera(e.target.value)}
@@ -2507,6 +2864,19 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                 <option value="1 vs 1">1 vs 1</option>
                 <option value="Tag Team 2vs2">Tag Team 2vs2</option>
                 <option value="Triple Amenaza">Triple Amenaza</option>
+              </select>
+            </div>
+
+            <div>
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Estipulación</label>
+              <select
+                value={estipulacionCartelera}
+                onChange={e => setEstipulacionCartelera(e.target.value)}
+                className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white"
+              >
+                {ESTIPULACIONES_LUCHA.map(est => (
+                  <option key={est} value={est}>{est}</option>
+                ))}
               </select>
             </div>
           </div>
@@ -2561,7 +2931,9 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
               <div key={c.id} className="flex justify-between items-center gap-2 bg-zinc-950 px-3 py-2 rounded-xl border border-zinc-800 text-xs">
                 <div className="flex items-center gap-2 min-w-0">
                   {c.esTitular && <CinturonCampeonato tituloId={c.tituloId} className="w-10 h-6 flex-shrink-0" />}
-                  <span className="font-bold text-white truncate">{(c.participantes || []).join(' vs ')} <span className="text-zinc-500">({c.evento})</span></span>
+                  <span className="font-bold text-white truncate">
+                    {(c.participantes || []).join(' vs ')} <span className="text-amber-300">[{c.estipulacion || 'Normal Match'}]</span> <span className="text-zinc-500">({c.evento})</span>
+                  </span>
                 </div>
                 <button type="button" onClick={() => borrarCartelera(c.id)} className="text-red-400 hover:text-red-300 font-bold flex-shrink-0">Quitar</button>
               </div>
@@ -2758,7 +3130,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             return (
               <div key={m.id} className="flex justify-between items-center bg-zinc-950 p-3 rounded-xl border border-zinc-800 text-xs">
                 <div className="text-left">
-                  <div className="font-bold text-red-400">{m.evento} • {m.tipo}</div>
+                  <div className="font-bold text-red-400">{m.evento} • {m.estipulacion || m.tipo}</div>
                   <div className="text-white font-semibold">🏆 {ganadores.join(' y ')} vs {(m.perdedores || []).map(p => p.nombre).join(', ')}</div>
                   <div className="text-[10px] text-zinc-500">{m.fecha ? new Date(m.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : ''}</div>
                 </div>
