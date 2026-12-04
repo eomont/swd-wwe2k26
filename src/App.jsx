@@ -105,6 +105,16 @@ const TITULOS_SWD = [
   }
 ];
 
+function obtenerTitulosElegibles(div = 'Masculino', tipoLucha = '1 vs 1') {
+  const esParejas2v2 = tipoLucha === 'Tag Team 2vs2';
+  if (div === 'Femenino') {
+    return TITULOS_SWD.filter(t =>
+      t.id === 'womens_world' || (esParejas2v2 && t.id === 'tag_team')
+    );
+  }
+  return TITULOS_SWD.filter(t => t.id !== 'womens_world');
+}
+
 function CinturonCampeonato({ tituloId, className = 'h-14 w-24' }) {
   const [candidatoIdx, setCandidatoIdx] = useState(0);
   const [sinImagen, setSinImagen] = useState(false);
@@ -283,7 +293,6 @@ function calcularEstadisticasLuchadores(luchas, luchadores) {
       }
     });
 
-    // Racha reciente: positivo = victorias seguidas, negativo = derrotas seguidas
     let racha = 0;
     for (let i = historial.length - 1; i >= 0; i--) {
       const res = historial[i].resultado;
@@ -1417,7 +1426,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
       const baseLista = luchadores.filter(l => l.division === div && l.nombre && l.nombre !== 'Ninguno');
       if (baseLista.length === 0) return [];
 
-      // Orden base: si hay historial, ordena por puntos y finishers; si no hay historial, rota por semillaPropuesta
       const ordenBase = luchas.length > 0
         ? [...baseLista].sort((a, b) => {
             const sa = statsPorNombre.get(a.nombre);
@@ -1434,10 +1442,9 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
 
       const usados = new Set();
       const sugeridas = [];
-      const tituloDefault = div === 'Femenino' ? 'womens_world' : 'world_heavyweight';
+      const tituloInicial = obtenerTitulosElegibles(div, '1 vs 1')[0]?.id || 'world_heavyweight';
       const esTotalImpar = lista.length % 2 === 1 && lista.length >= 3;
 
-      // Si la división tiene total impar (ej. 11 luchadores), armar una Triple Amenaza con perfiles similares
       if (esTotalImpar) {
         const ancla = lista[0].nombre;
         const candidatosTrio = lista
@@ -1463,12 +1470,12 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             participantes: trio,
             div,
             tipo: 'Triple Amenaza',
-            tituloSugerido: tituloDefault
+            esTitular: false,
+            tituloId: tituloInicial
           });
         }
       }
 
-      // Emparejar luchadores restantes priorizando similitud (puntos, racha, finishers) y sin repetir enfrentamientos
       const disponibles = lista.filter(l => !usados.has(l.nombre)).map(l => l.nombre);
       for (let i = 0; i < disponibles.length; i++) {
         const a = disponibles[i];
@@ -1491,7 +1498,8 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             participantes: [a, rivalFinal],
             div,
             tipo: '1 vs 1',
-            tituloSugerido: tituloDefault
+            esTitular: false,
+            tituloId: tituloInicial
           });
         }
       }
@@ -1532,15 +1540,35 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     setSemillaPropuesta(prev => prev + 1);
   };
 
+  const actualizarPropuestaEnLista = (id, actualizador) => {
+    setPropuestasPersonalizadas(prev =>
+      prev.map(item => {
+        if (item.id !== id) return item;
+        const siguiente = typeof actualizador === 'function' ? actualizador(item) : { ...item, ...actualizador };
+        const elegibles = obtenerTitulosElegibles(siguiente.div, siguiente.tipo);
+        const tituloValido = elegibles.some(t => t.id === siguiente.tituloId)
+          ? siguiente.tituloId
+          : (elegibles[0]?.id || 'world_heavyweight');
+        return { ...siguiente, tituloId: tituloValido };
+      })
+    );
+  };
+
   const iniciarEdicionPropuesta = (prop) => {
     setEditandoPropuestaId(prop.id);
     const partes = [...(prop.participantes || [])];
     if (prop.tipo === 'Triple Amenaza' && partes.length < 3) {
       partes.push('');
     }
+    const elegibles = obtenerTitulosElegibles(prop.div, prop.tipo);
+    const tituloValido = elegibles.some(t => t.id === prop.tituloId)
+      ? prop.tituloId
+      : (elegibles[0]?.id || 'world_heavyweight');
+
     setDraftPropuesta({
       ...prop,
-      participantes: partes
+      participantes: partes,
+      tituloId: tituloValido
     });
   };
 
@@ -1570,6 +1598,8 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     const parts = sug.participantes || [];
     setEventoCartelera(showMasReciente);
     setTipoCartelera(sug.tipo || '1 vs 1');
+    setTitularCartelera(Boolean(sug.esTitular));
+    setTituloCartelera(sug.tituloId || obtenerTitulosElegibles(sug.div, sug.tipo)[0]?.id || 'world_heavyweight');
     setLuchadorA(parts[0] || '');
     setLuchadorB(parts[1] || '');
     setLuchadorC(parts[2] || '');
@@ -1596,11 +1626,12 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
       for (const sug of listaParaPublicar) {
         const parts = (sug.participantes || []).filter(Boolean);
         if (parts.length < 2) continue;
+        const esTitularSug = Boolean(sug.esTitular);
         await addDoc(collection(db, 'cartelera'), {
           evento: eventoDestino,
           tipo: sug.tipo || (parts.length >= 3 ? 'Triple Amenaza' : '1 vs 1'),
-          esTitular: false,
-          tituloId: null,
+          esTitular: esTitularSug,
+          tituloId: esTitularSug ? (sug.tituloId || obtenerTitulosElegibles(sug.div, sug.tipo)[0]?.id || null) : null,
           participantes: parts,
           creado: new Date().toISOString()
         });
@@ -1830,10 +1861,55 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const propuestasFemeninas = propuestasPersonalizadas.filter(p => p.div === 'Femenino');
   const sugeridasSeleccionadasLista = propuestasPersonalizadas.filter(s => seleccionadasSugeridas[s.id]);
 
+  const renderControlTitularPropuesta = (sug) => {
+    const titulosDisponibles = obtenerTitulosElegibles(sug.div, sug.tipo);
+    const tituloActual = titulosDisponibles.some(t => t.id === sug.tituloId)
+      ? sug.tituloId
+      : (titulosDisponibles[0]?.id || 'world_heavyweight');
+
+    return (
+      <div
+        onClick={e => e.stopPropagation()}
+        className="mt-2 pt-2 border-t border-zinc-800/80 flex flex-wrap items-center justify-between gap-2 text-left"
+      >
+        <label className="flex items-center gap-2 cursor-pointer select-none">
+          <input
+            type="checkbox"
+            checked={Boolean(sug.esTitular)}
+            onChange={e =>
+              actualizarPropuestaEnLista(sug.id, {
+                esTitular: e.target.checked,
+                tituloId: tituloActual
+              })
+            }
+            className="w-3.5 h-3.5 accent-amber-500 cursor-pointer"
+          />
+          <span className="text-[11px] font-bold text-amber-300">Lucha titular</span>
+        </label>
+
+        {sug.esTitular && (
+          <div className="flex items-center gap-2 flex-1 min-w-[200px] sm:max-w-xs">
+            <CinturonCampeonato tituloId={tituloActual} className="w-10 h-6 flex-shrink-0" />
+            <select
+              value={tituloActual}
+              onChange={e => actualizarPropuestaEnLista(sug.id, { tituloId: e.target.value })}
+              className="w-full p-1.5 bg-zinc-950 border border-amber-500/40 rounded-lg text-[11px] font-bold text-white"
+            >
+              {titulosDisponibles.map(t => (
+                <option key={t.id} value={t.id}>{t.nombre}</option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+    );
+  };
+
   const renderEditorPropuestaInline = (prop) => {
     if (!draftPropuesta || editandoPropuestaId !== prop.id) return null;
     const candidatosDiv = luchadores.filter(l => l.division === prop.div && l.nombre && l.nombre !== 'Ninguno');
     const esTriple = draftPropuesta.tipo === 'Triple Amenaza';
+    const titulosDraft = obtenerTitulosElegibles(prop.div, draftPropuesta.tipo);
 
     return (
       <div
@@ -1850,7 +1926,16 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                 const copiaParts = [...(draftPropuesta.participantes || [])];
                 if (nuevoTipo === 'Triple Amenaza' && copiaParts.length < 3) copiaParts.push('');
                 if (nuevoTipo === '1 vs 1') copiaParts.splice(2);
-                setDraftPropuesta({ ...draftPropuesta, tipo: nuevoTipo, participantes: copiaParts });
+                const elegiblesNuevo = obtenerTitulosElegibles(prop.div, nuevoTipo);
+                const tituloAjustado = elegiblesNuevo.some(t => t.id === draftPropuesta.tituloId)
+                  ? draftPropuesta.tituloId
+                  : (elegiblesNuevo[0]?.id || 'world_heavyweight');
+                setDraftPropuesta({
+                  ...draftPropuesta,
+                  tipo: nuevoTipo,
+                  participantes: copiaParts,
+                  tituloId: tituloAjustado
+                });
               }}
               className="w-full p-2 bg-zinc-950 border border-zinc-700 rounded-lg text-xs text-white"
             >
@@ -1859,14 +1944,28 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             </select>
           </div>
           <div>
-            <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Título sugerido</label>
-            <select
-              value={draftPropuesta.tituloSugerido}
-              onChange={e => setDraftPropuesta({ ...draftPropuesta, tituloSugerido: e.target.value })}
-              className="w-full p-2 bg-zinc-950 border border-zinc-700 rounded-lg text-xs text-white"
-            >
-              {TITULOS_SWD.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
-            </select>
+            <label className="flex items-center gap-1.5 text-[10px] font-bold text-amber-400 uppercase mb-1">
+              <input
+                type="checkbox"
+                checked={Boolean(draftPropuesta.esTitular)}
+                onChange={e => setDraftPropuesta({ ...draftPropuesta, esTitular: e.target.checked })}
+                className="w-3.5 h-3.5 accent-amber-500"
+              />
+              <span>Lucha titular</span>
+            </label>
+            {draftPropuesta.esTitular ? (
+              <select
+                value={draftPropuesta.tituloId}
+                onChange={e => setDraftPropuesta({ ...draftPropuesta, tituloId: e.target.value })}
+                className="w-full p-2 bg-zinc-950 border border-zinc-700 rounded-lg text-xs text-white"
+              >
+                {titulosDraft.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+              </select>
+            ) : (
+              <div className="p-2 bg-zinc-950/60 border border-zinc-800 rounded-lg text-xs text-zinc-500">
+                No titular
+              </div>
+            )}
           </div>
         </div>
 
@@ -1944,11 +2043,14 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                     />
                     <div className="min-w-0">
                       <div className="font-bold text-white break-words">{textoRivalidad}</div>
-                      <div className="text-[10px] text-zinc-400">{sug.div} • {sug.tipo}</div>
+                      <div className="text-[10px] text-zinc-400">
+                        {sug.div} • {sug.tipo}
+                        {sug.esTitular ? ' • 🏆 Titular' : ''}
+                      </div>
                     </div>
                   </div>
                   <div className="flex items-center gap-2 flex-shrink-0" onClick={e => e.stopPropagation()}>
-                    <CinturonCampeonato tituloId={sug.tituloSugerido} className="w-11 h-7" />
+                    {sug.esTitular && <CinturonCampeonato tituloId={sug.tituloId} className="w-11 h-7" />}
                     <button
                       type="button"
                       onClick={() => iniciarEdicionPropuesta(sug)}
@@ -1958,6 +2060,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                     </button>
                   </div>
                 </div>
+                {renderControlTitularPropuesta(sug)}
                 {renderEditorPropuestaInline(sug)}
               </div>
             );
@@ -2179,10 +2282,13 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="text-left min-w-0">
                           <div className="font-bold text-white break-words">{textoLucha}</div>
-                          <div className="text-[10px] text-zinc-500">{c.div} • {c.tipo}</div>
+                          <div className="text-[10px] text-zinc-500">
+                            {c.div} • {c.tipo}
+                            {c.esTitular ? ' • 🏆 Titular' : ''}
+                          </div>
                         </div>
                         <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
-                          <CinturonCampeonato tituloId={c.tituloSugerido} className="w-11 h-7" />
+                          {c.esTitular && <CinturonCampeonato tituloId={c.tituloId} className="w-11 h-7" />}
                           <button
                             type="button"
                             onClick={() => iniciarEdicionPropuesta(c)}
@@ -2199,6 +2305,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                           </button>
                         </div>
                       </div>
+                      {renderControlTitularPropuesta(c)}
                       {renderEditorPropuestaInline(c)}
                     </li>
                   );
