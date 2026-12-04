@@ -323,6 +323,22 @@ function detectarDivisionDeLucha(item, luchadores) {
   return 'Masculino';
 }
 
+function ordenarLuchasConMultiplesAlFinal(lista, luchadores) {
+  return [...lista].sort((a, b) => {
+    const cantA = (a.participantes || []).length;
+    const cantB = (b.participantes || []).length;
+    const esMultipleA = cantA > 2 ? 1 : 0;
+    const esMultipleB = cantB > 2 ? 1 : 0;
+    if (esMultipleA !== esMultipleB) return esMultipleA - esMultipleB;
+
+    const divA = detectarDivisionDeLucha(a, luchadores);
+    const divB = detectarDivisionDeLucha(b, luchadores);
+    if (divA !== divB) return divA === 'Masculino' ? -1 : 1;
+
+    return new Date(a.creado || 0) - new Date(b.creado || 0);
+  });
+}
+
 function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
   const participantes = item.participantes || [];
   const tituloObj = TITULOS_SWD.find(t => t.id === item.tituloId);
@@ -547,11 +563,10 @@ function VistaCampeones({ campeones, luchadores }) {
   );
 }
 
-// 1B. VISTA CARTELERA
+// 1B. VISTA CARTELERA (MULTIPLES AL FINAL POR DIVISION + COMPARTIR TODOS LOS MATCHES)
 function VistaCartelera({ cartelera, luchadores, shows }) {
-  const fhdRef = useRef(null);
   const singleMatchRefs = useRef({});
-  const [generandoFhd, setGenerandoFhd] = useState(false);
+  const [compartiendoTodos, setCompartiendoTodos] = useState(false);
   const [generandoId, setGenerandoId] = useState(null);
 
   const showActivo =
@@ -565,13 +580,15 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
 
   const listaBase = carteleraFiltrada.length > 0 ? carteleraFiltrada : cartelera;
 
-  const luchasMasculinas = listaBase
-    .filter(item => detectarDivisionDeLucha(item, luchadores) === 'Masculino')
-    .sort((a, b) => new Date(a.creado || 0) - new Date(b.creado || 0));
+  const luchasMasculinas = ordenarLuchasConMultiplesAlFinal(
+    listaBase.filter(item => detectarDivisionDeLucha(item, luchadores) === 'Masculino'),
+    luchadores
+  );
 
-  const luchasFemeninas = listaBase
-    .filter(item => detectarDivisionDeLucha(item, luchadores) === 'Femenino')
-    .sort((a, b) => new Date(a.creado || 0) - new Date(b.creado || 0));
+  const luchasFemeninas = ordenarLuchasConMultiplesAlFinal(
+    listaBase.filter(item => detectarDivisionDeLucha(item, luchadores) === 'Femenino'),
+    luchadores
+  );
 
   const listaCartelera = [...luchasMasculinas, ...luchasFemeninas];
   const tituloShowMostrar = showActivo?.nombre || listaCartelera[0]?.evento || 'SWD Show';
@@ -579,49 +596,30 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
   const buscarManager = (nombreLuchador) =>
     luchadores.find(l => l.nombre === nombreLuchador)?.manager || 'Sin asignar';
 
-  const exportarElementoComoImagen = async (elemento, nombreArchivo, esFhd = false) => {
-    if (!elemento) return;
+  const renderizarCanvasDeElemento = async (elemento) => {
+    if (!elemento) return null;
     const rect = elemento.getBoundingClientRect();
-    const widthObjetivo = esFhd ? 1920 : Math.ceil(rect.width || elemento.scrollWidth || 720);
-    const heightObjetivo = esFhd ? 1080 : Math.ceil(rect.height || elemento.scrollHeight || 600);
-    const escala = 3;
+    const widthObjetivo = Math.ceil(rect.width || elemento.scrollWidth || 720);
+    const heightObjetivo = Math.ceil(rect.height || elemento.scrollHeight || 600);
 
-    const canvas = await html2canvas(elemento, {
+    return html2canvas(elemento, {
       useCORS: true,
       allowTaint: true,
       backgroundColor: '#09090b',
       width: widthObjetivo,
       height: heightObjetivo,
-      windowWidth: esFhd ? 1920 : document.documentElement.clientWidth,
-      windowHeight: esFhd ? 1080 : document.documentElement.clientHeight,
-      scale: escala,
+      windowWidth: document.documentElement.clientWidth,
+      windowHeight: document.documentElement.clientHeight,
+      scale: 3,
       scrollX: 0,
       scrollY: 0
     });
-
-    canvas.toBlob(async (blob) => {
-      if (!blob) return;
-      const file = new File([blob], nombreArchivo, { type: 'image/png' });
-      if (navigator.canShare && navigator.canShare({ files: [file] })) {
-        try { await navigator.share({ title: nombreArchivo, files: [file] }); } catch {}
-      } else {
-        const link = document.createElement('a');
-        link.download = nombreArchivo;
-        link.href = canvas.toDataURL('image/png', 1.0);
-        link.click();
-      }
-    }, 'image/png', 1.0);
   };
 
-  const compartirCarteleraFhd = async () => {
-    if (!fhdRef.current) return;
-    setGenerandoFhd(true);
-    try {
-      await exportarElementoComoImagen(fhdRef.current, 'cartelera_swd_uhd.png', true);
-    } finally {
-      setGenerandoFhd(false);
-    }
-  };
+  const canvasABlob = (canvas) =>
+    new Promise((resolve) => {
+      canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0);
+    });
 
   const crearImagenDeLucha = async (item, idx) => {
     const clave = item.id || idx;
@@ -629,9 +627,75 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
     if (!el) return;
     setGenerandoId(clave);
     try {
-      await exportarElementoComoImagen(el, `lucha_swd_${idx + 1}.png`, false);
+      const canvas = await renderizarCanvasDeElemento(el);
+      if (!canvas) return;
+      const blob = await canvasABlob(canvas);
+      if (!blob) return;
+      const nombreArchivo = `lucha_swd_${idx + 1}.png`;
+      const file = new File([blob], nombreArchivo, { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ title: nombreArchivo, files: [file] });
+          return;
+        } catch {}
+      }
+      const link = document.createElement('a');
+      link.download = nombreArchivo;
+      link.href = canvas.toDataURL('image/png', 1.0);
+      link.click();
     } finally {
       setGenerandoId(null);
+    }
+  };
+
+  const compartirTodosLosMatches = async () => {
+    if (listaCartelera.length === 0) return;
+    setCompartiendoTodos(true);
+    try {
+      const archivosGenerados = [];
+
+      for (let i = 0; i < listaCartelera.length; i++) {
+        const item = listaCartelera[i];
+        const clave = item.id || i;
+        const el = singleMatchRefs.current[clave];
+        if (!el) continue;
+
+        const canvas = await renderizarCanvasDeElemento(el);
+        if (!canvas) continue;
+        const blob = await canvasABlob(canvas);
+        if (!blob) continue;
+
+        const nombreArchivo = `match_${i + 1}_${tituloShowMostrar.toLowerCase().replace(/[^a-z0-9]+/g, '_')}.png`;
+        archivosGenerados.push({
+          file: new File([blob], nombreArchivo, { type: 'image/png' }),
+          dataUrl: canvas.toDataURL('image/png', 1.0),
+          nombreArchivo
+        });
+      }
+
+      if (archivosGenerados.length === 0) return;
+
+      const filesSolo = archivosGenerados.map(a => a.file);
+      if (navigator.canShare && navigator.canShare({ files: filesSolo })) {
+        try {
+          await navigator.share({
+            title: `Matches - ${tituloShowMostrar}`,
+            files: filesSolo
+          });
+          return;
+        } catch {}
+      }
+
+      // Respaldo para navegadores que no permiten compartir múltiples archivos directamente: descarga todos en orden
+      for (const itemArchivo of archivosGenerados) {
+        const link = document.createElement('a');
+        link.download = itemArchivo.nombreArchivo;
+        link.href = itemArchivo.dataUrl;
+        link.click();
+        await new Promise(resolve => setTimeout(resolve, 250));
+      }
+    } finally {
+      setCompartiendoTodos(false);
     }
   };
 
@@ -658,80 +722,11 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
                 <button
                   type="button"
                   onClick={() => crearImagenDeLucha(item, baseIndice + idx)}
-                  disabled={generandoId === clave}
+                  disabled={generandoId === clave || compartiendoTodos}
                   className="w-full bg-zinc-800 hover:bg-zinc-700 disabled:opacity-60 text-white font-bold py-2.5 px-4 rounded-xl border border-zinc-700 text-xs uppercase tracking-wider transition-all"
                 >
                   {generandoId === clave ? 'Generando imagen...' : 'Crear imagen'}
                 </button>
-              </div>
-            );
-          })}
-        </div>
-      </div>
-    );
-  };
-
-  const renderFilaFhdDivision = (etiquetaDiv, colorEtiqueta, luchasDiv) => {
-    if (luchasDiv.length === 0) return null;
-    const colsClass =
-      luchasDiv.length <= 2 ? 'grid-cols-2' :
-      luchasDiv.length <= 4 ? 'grid-cols-4' : 'grid-cols-5';
-
-    return (
-      <div className="space-y-2.5">
-        <div className="flex items-center gap-3">
-          <span className={`text-xs font-black uppercase tracking-widest px-3.5 py-1 rounded-full ${colorEtiqueta}`}>
-            {etiquetaDiv}
-          </span>
-          <div className="h-px bg-zinc-800 flex-1" />
-        </div>
-
-        <div className={`grid ${colsClass} gap-3 items-stretch`}>
-          {luchasDiv.map((item, idx) => {
-            const participantes = item.participantes || [];
-            const tituloObj = TITULOS_SWD.find(t => t.id === item.tituloId);
-
-            return (
-              <div
-                key={item.id || `${etiquetaDiv}-${idx}`}
-                className="bg-zinc-900/95 rounded-2xl border border-zinc-800 p-3 flex flex-col justify-between shadow-lg"
-              >
-                <div className="flex items-center justify-between gap-1.5 border-b border-zinc-800/90 pb-1.5 mb-2">
-                  <span className="text-[11px] font-black text-red-400 uppercase tracking-wider truncate">
-                    {item.evento || tituloShowMostrar}
-                  </span>
-                  <span className="text-[10px] font-bold bg-zinc-800 text-zinc-200 px-2 py-0.5 rounded-full flex-shrink-0">
-                    {item.tipo || '1 vs 1'}
-                  </span>
-                </div>
-
-                {item.esTitular && (
-                  <div className="mb-2 bg-zinc-950 border border-amber-500/40 px-2 py-1 rounded-lg flex items-center gap-1.5">
-                    <CinturonCampeonato tituloId={item.tituloId} className="w-9 h-6 flex-shrink-0" />
-                    <span className="text-amber-300 text-[10px] font-black uppercase truncate">
-                      🏆 {tituloObj?.nombre || 'Titular'}
-                    </span>
-                  </div>
-                )}
-
-                <div className="space-y-1.5 my-auto">
-                  {participantes.map((nombreLuchador, pIdx) => (
-                    <div
-                      key={pIdx}
-                      className="flex items-center gap-2.5 bg-zinc-950/95 px-2.5 py-2 rounded-xl border border-zinc-800/90"
-                    >
-                      <RenderLuchador nombre={nombreLuchador} className="w-11 h-11 flex-shrink-0" />
-                      <div className="min-w-0 flex-1 text-left">
-                        <div className="text-xs font-black text-white leading-tight break-words">
-                          {nombreLuchador}
-                        </div>
-                        <div className="text-[11px] font-semibold text-red-400 leading-tight break-words mt-0.5">
-                          Jugador: <span className="text-zinc-200">{buscarManager(nombreLuchador)}</span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
               </div>
             );
           })}
@@ -777,54 +772,14 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
         <div className="flex justify-center">
           <button
             type="button"
-            onClick={compartirCarteleraFhd}
-            disabled={generandoFhd}
+            onClick={compartirTodosLosMatches}
+            disabled={compartiendoTodos}
             className="w-full max-w-sm bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white font-black py-4 px-6 rounded-2xl shadow-lg transition-all"
           >
-            {generandoFhd ? 'Generando Cartelera Alta Resolución...' : 'Compartir Cartelera Completa (Alta Resolución)'}
+            {compartiendoTodos ? 'Generando todos los matches...' : 'Compartir todos los matches'}
           </button>
         </div>
       )}
-
-      <div className="fixed -left-[99999px] top-0 pointer-events-none">
-        <div
-          ref={fhdRef}
-          style={{ width: '1920px', height: '1080px' }}
-          className="bg-gradient-to-br from-zinc-950 via-zinc-900 to-black text-white p-8 flex flex-col justify-between border-4 border-red-900/60"
-        >
-          <div className="flex items-center justify-between border-b border-zinc-800 pb-3.5">
-            <div className="flex items-center gap-5">
-              <LogoLigaSWD className="h-16 w-auto" />
-              <div className="text-left">
-                <div className="text-xs font-black tracking-[0.25em] text-red-400 uppercase">SWD WRESTLING • MATCH CARD</div>
-                <div className="text-3xl font-black uppercase text-white mt-0.5">{tituloShowMostrar}</div>
-              </div>
-            </div>
-            <div className="bg-red-600/20 border border-red-500/40 px-5 py-2 rounded-2xl text-right">
-              <div className="text-[11px] font-bold text-red-300 uppercase">Cartelera Oficial</div>
-              <div className="text-lg font-black text-white">{listaCartelera.length} {listaCartelera.length === 1 ? 'Lucha' : 'Luchas'}</div>
-            </div>
-          </div>
-
-          <div className="flex-1 flex flex-col justify-evenly gap-4 my-3">
-            {renderFilaFhdDivision(
-              'División Masculina',
-              'bg-red-600/20 text-red-300 border border-red-500/40',
-              luchasMasculinas
-            )}
-            {renderFilaFhdDivision(
-              'División Femenina',
-              'bg-amber-500/20 text-amber-300 border border-amber-500/40',
-              luchasFemeninas
-            )}
-          </div>
-
-          <div className="flex justify-between items-center text-xs font-bold text-zinc-400 border-t border-zinc-800/80 pt-2.5">
-            <span>SWD WRESTLING 2K26 • MASCULINO ARRIBA / FEMENINO ABAJO</span>
-            <span>ULTRA HD ZOOM (5760×3240)</span>
-          </div>
-        </div>
-      </div>
     </div>
   );
 }
@@ -1111,7 +1066,7 @@ function VistaResultados({ luchas, shows }) {
   );
 }
 
-// 4. VISTA REPORTAR LUCHA (DIVISIÓN -> LUCHA PROGRAMADA -> GANADOR -> FINISHERS DE CADA LUCHADOR -> LINK)
+// 4. VISTA REPORTAR LUCHA
 function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setLuchaReciente }) {
   const showsHabilitados = shows.filter(s => s.reportesHabilitados !== false);
 
@@ -1255,7 +1210,6 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
       )}
 
       <form onSubmit={guardarLucha} className="space-y-5">
-        {/* 1. DIVISIÓN */}
         <div>
           <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">
             1. División
@@ -1270,7 +1224,6 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
           </select>
         </div>
 
-        {/* 2. LUCHA A REPORTAR */}
         <div>
           <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">
             2. Lucha a reportar
@@ -1293,7 +1246,6 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
           </select>
         </div>
 
-        {/* 3. GANADOR */}
         {luchaElegida && (
           <div>
             <label className="block text-[10px] font-bold text-emerald-400 uppercase mb-1">
@@ -1318,7 +1270,6 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
           </div>
         )}
 
-        {/* 4. FINISHERS POR LUCHADOR */}
         {luchaElegida && participantesLucha.length > 0 && (
           <div className="bg-zinc-950/80 border border-zinc-800 p-4 rounded-xl space-y-3">
             <div className="text-xs font-black text-amber-400 uppercase">
@@ -1359,7 +1310,6 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
           </div>
         )}
 
-        {/* 5. LINK PARA VER LA LUCHA */}
         <div>
           <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">
             5. Link para ver la lucha (Opcional • YouTube, Twitch, etc.)
