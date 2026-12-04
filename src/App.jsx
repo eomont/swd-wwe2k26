@@ -283,7 +283,23 @@ function calcularEstadisticasLuchadores(luchas, luchadores) {
       }
     });
 
-    return { ...l, pts, w, d, pj: w + d, finishers, historial: historial.reverse() };
+    // Racha reciente: positivo = victorias seguidas, negativo = derrotas seguidas
+    let racha = 0;
+    for (let i = historial.length - 1; i >= 0; i--) {
+      const res = historial[i].resultado;
+      if (i === historial.length - 1) {
+        racha = res === 'VICTORIA' ? 1 : -1;
+      } else {
+        if (res === 'VICTORIA' && racha > 0) racha++;
+        else if (res === 'DERROTA' && racha < 0) racha--;
+        else break;
+      }
+    }
+
+    const pj = w + d;
+    const promFinishers = pj > 0 ? finishers / pj : 0;
+
+    return { ...l, pts, w, d, pj, finishers, promFinishers, racha, historial: historial.reverse() };
   });
 }
 
@@ -1295,12 +1311,11 @@ function TarjetaLucha({ lucha, setVista }) {
   );
 }
 
-// 6. PANEL ADMIN (ORDEN EXACTO SOLICITADO DE 8 BLOQUES + NUEVA PROPUESTA + TRIPLE AMENAZA IMPAR + MODIFICAR PROPUESTA)
+// 6. PANEL ADMIN
 function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [pass, setPass] = useState('');
   const formCarteleraRef = useRef(null);
 
-  // 1.- Crear Show y control de reportes
   const siguienteNumeroShow = shows.length + 1;
   const [nombreShow, setNombreShow] = useState(`SWD Show #${siguienteNumeroShow}`);
   const [fechaInicio, setFechaInicio] = useState('');
@@ -1319,7 +1334,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     setNombreShow(`SWD Show #${shows.length + 1}`);
   }, [shows.length]);
 
-  // 2.- Bookeo sugerido & 3.- Programar Cartelera
   const showMasReciente = shows.length > 0 ? shows[0].nombre : 'SWD Show #1';
   const [eventoCartelera, setEventoCartelera] = useState(showMasReciente);
   const [tipoCartelera, setTipoCartelera] = useState('1 vs 1');
@@ -1343,26 +1357,25 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     }
   }, [shows]);
 
-  // 4.- Inscribir Luchador al roster
   const [division, setDivision] = useState('Masculino');
   const [nombre, setNombre] = useState('');
   const [nombreCustom, setNombreCustom] = useState('');
   const [manager, setManager] = useState('');
 
-  // 5.- Cambiar Luchador
   const [jugadorCambioId, setJugadorCambioId] = useState('');
   const [nuevoLuchadorSel, setNuevoLuchadorSel] = useState('');
   const [nuevoLuchadorCustom, setNuevoLuchadorCustom] = useState('');
   const [avisoLuchadorAsignado, setAvisoLuchadorAsignado] = useState(false);
 
-  // 6.- Eliminar Jugador
   const [jugadorEliminarId, setJugadorEliminarId] = useState('');
 
-  // 7.- Asignar campeón
   const [tituloSel, setTituloSel] = useState('world_heavyweight');
   const [campeonSel, setCampeonSel] = useState('');
 
   const { propuestasMasculinasBase, propuestasFemeninasBase, historias } = React.useMemo(() => {
+    const statsActuales = calcularEstadisticasLuchadores(luchas, luchadores);
+    const statsPorNombre = new Map(statsActuales.map(s => [s.nombre, s]));
+
     const enfrentamientosPrevios = new Set();
     const historiasCalc = [];
 
@@ -1386,65 +1399,101 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
       });
     });
 
+    const distanciaSimilitud = (aName, bName) => {
+      const sa = statsPorNombre.get(aName);
+      const sb = statsPorNombre.get(bName);
+      if (!sa || !sb || luchas.length === 0) return 0;
+
+      const diffPts = Math.abs((sa.pts || 0) - (sb.pts || 0)) * 2;
+      const diffRacha = Math.abs((sa.racha || 0) - (sb.racha || 0)) * 2.5;
+      const diffFinishers = Math.abs((sa.finishers || 0) - (sb.finishers || 0)) * 1.5;
+      const ambosEnMalaRacha = (sa.racha <= -2 && sb.racha <= -2) ? -6 : 0;
+      const ambosEnBuenaRacha = (sa.racha >= 2 && sb.racha >= 2) ? -4 : 0;
+
+      return diffPts + diffRacha + diffFinishers + ambosEnMalaRacha + ambosEnBuenaRacha;
+    };
+
     const construirLuchasPorDivision = (div) => {
       const baseLista = luchadores.filter(l => l.division === div && l.nombre && l.nombre !== 'Ninguno');
       if (baseLista.length === 0) return [];
 
-      // Rotación determinística según semillaPropuesta para generar nuevas propuestas
-      const rotacion = baseLista.length > 1 ? (semillaPropuesta % baseLista.length) : 0;
+      // Orden base: si hay historial, ordena por puntos y finishers; si no hay historial, rota por semillaPropuesta
+      const ordenBase = luchas.length > 0
+        ? [...baseLista].sort((a, b) => {
+            const sa = statsPorNombre.get(a.nombre);
+            const sb = statsPorNombre.get(b.nombre);
+            return (sb?.pts || 0) - (sa?.pts || 0) || (sb?.finishers || 0) - (sa?.finishers || 0) || a.nombre.localeCompare(b.nombre, 'es');
+          })
+        : baseLista;
+
+      const rotacion = ordenBase.length > 1 ? (semillaPropuesta % ordenBase.length) : 0;
       const lista = [
-        ...baseLista.slice(rotacion),
-        ...baseLista.slice(0, rotacion)
+        ...ordenBase.slice(rotacion),
+        ...ordenBase.slice(0, rotacion)
       ];
 
       const usados = new Set();
       const sugeridas = [];
       const tituloDefault = div === 'Femenino' ? 'womens_world' : 'world_heavyweight';
+      const esTotalImpar = lista.length % 2 === 1 && lista.length >= 3;
 
-      // 1) Emparejamientos inéditos dentro de la misma división
-      for (let i = 0; i < lista.length; i++) {
-        for (let j = i + 1; j < lista.length; j++) {
-          const a = lista[i].nombre;
-          const b = lista[j].nombre;
-          if (usados.has(a) || usados.has(b)) continue;
-          const par = [a, b].sort().join(' vs ');
-          if (!enfrentamientosPrevios.has(par)) {
-            usados.add(a);
-            usados.add(b);
-            sugeridas.push({
-              id: `${div}-1v1-${sugeridas.length}-${semillaPropuesta}`,
-              participantes: [a, b],
-              div,
-              tipo: '1 vs 1',
-              tituloSugerido: tituloDefault
-            });
-          }
+      // Si la división tiene total impar (ej. 11 luchadores), armar una Triple Amenaza con perfiles similares
+      if (esTotalImpar) {
+        const ancla = lista[0].nombre;
+        const candidatosTrio = lista
+          .slice(1)
+          .map(item => item.nombre)
+          .sort((x, y) => distanciaSimilitud(ancla, x) - distanciaSimilitud(ancla, y));
+
+        const trio = [ancla];
+        for (const cand of candidatosTrio) {
+          if (trio.length >= 3) break;
+          const noRepetido = trio.every(t => !enfrentamientosPrevios.has([t, cand].sort().join(' vs ')));
+          if (noRepetido) trio.push(cand);
+        }
+        for (const cand of candidatosTrio) {
+          if (trio.length >= 3) break;
+          if (!trio.includes(cand)) trio.push(cand);
+        }
+
+        if (trio.length === 3) {
+          trio.forEach(n => usados.add(n));
+          sugeridas.push({
+            id: `${div}-triple-${semillaPropuesta}`,
+            participantes: trio,
+            div,
+            tipo: 'Triple Amenaza',
+            tituloSugerido: tituloDefault
+          });
         }
       }
 
-      // 2) Restantes de la división: si quedan impares (3 o más impares), sugerir lucha de 3 (Triple Amenaza)
-      const restantes = lista.filter(l => !usados.has(l.nombre));
-      let idxR = 0;
+      // Emparejar luchadores restantes priorizando similitud (puntos, racha, finishers) y sin repetir enfrentamientos
+      const disponibles = lista.filter(l => !usados.has(l.nombre)).map(l => l.nombre);
+      for (let i = 0; i < disponibles.length; i++) {
+        const a = disponibles[i];
+        if (usados.has(a)) continue;
 
-      if (restantes.length % 2 === 1 && restantes.length >= 3) {
-        sugeridas.push({
-          id: `${div}-3way-${sugeridas.length}-${semillaPropuesta}`,
-          participantes: [restantes[0].nombre, restantes[1].nombre, restantes[2].nombre],
-          div,
-          tipo: 'Triple Amenaza',
-          tituloSugerido: tituloDefault
-        });
-        idxR = 3;
-      }
+        const rivalesOrdenados = disponibles
+          .filter(b => b !== a && !usados.has(b))
+          .sort((b1, b2) => distanciaSimilitud(a, b1) - distanciaSimilitud(a, b2));
 
-      for (; idxR + 1 < restantes.length; idxR += 2) {
-        sugeridas.push({
-          id: `${div}-pair-${sugeridas.length}-${semillaPropuesta}`,
-          participantes: [restantes[idxR].nombre, restantes[idxR + 1].nombre],
-          div,
-          tipo: '1 vs 1',
-          tituloSugerido: tituloDefault
-        });
+        const elegidoInedito = rivalesOrdenados.find(
+          b => !enfrentamientosPrevios.has([a, b].sort().join(' vs '))
+        );
+        const rivalFinal = elegidoInedito || rivalesOrdenados[0];
+
+        if (rivalFinal) {
+          usados.add(a);
+          usados.add(rivalFinal);
+          sugeridas.push({
+            id: `${div}-1v1-${sugeridas.length}-${semillaPropuesta}`,
+            participantes: [a, rivalFinal],
+            div,
+            tipo: '1 vs 1',
+            tituloSugerido: tituloDefault
+          });
+        }
       }
 
       return sugeridas;
@@ -2123,7 +2172,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
               <p className="text-xs text-zinc-500">Agrega más luchadores o ya se enfrentaron todos.</p>
             ) : (
               <ul className="space-y-2 text-xs">
-                {propuestasPersonalizadas.slice(0, 8).map((c) => {
+                {propuestasPersonalizadas.map((c) => {
                   const textoLucha = (c.participantes || []).join(' vs ');
                   return (
                     <li key={c.id} className="bg-zinc-900 p-2.5 rounded-lg border border-zinc-800 space-y-2">
