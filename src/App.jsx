@@ -315,51 +315,89 @@ function calcularEstadisticasLuchadores(luchas, luchadores) {
 function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
   const participantes = item.participantes || [];
   const tituloObj = TITULOS_SWD.find(t => t.id === item.tituloId);
+  const esTriple = participantes.length === 3;
 
   return (
-    <div ref={cardRef} className="bg-zinc-900/95 rounded-2xl border border-zinc-800 p-4 shadow-lg flex flex-col justify-between h-full">
-      <div>
-        <div className="flex flex-wrap justify-between items-center gap-2 border-b border-zinc-800 pb-2.5 mb-3.5">
-          <span className="text-xs font-black text-red-400 uppercase tracking-wider leading-snug text-left">
-            {item.evento || 'Próximo Show'}
-          </span>
-          <span className="text-[10px] font-bold bg-zinc-800 text-zinc-200 px-2.5 py-1 rounded-full leading-none">
-            {item.tipo || '1 vs 1'}
+    <div
+      ref={cardRef}
+      className="w-full bg-gradient-to-b from-zinc-900 via-zinc-950 to-black rounded-2xl border border-zinc-800 p-4 shadow-xl flex flex-col justify-between"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5 mb-3.5">
+        <div className="flex items-center gap-2.5">
+          <LogoLigaSWD className="h-7 w-auto" />
+          <span className="text-xs font-black text-red-400 uppercase tracking-wider leading-snug">
+            {item.evento || 'SWD Show'}
           </span>
         </div>
+        <span className="text-[10px] font-black bg-zinc-800 text-zinc-100 px-3 py-1 rounded-full uppercase tracking-wider">
+          {item.tipo || (esTriple ? 'Triple Amenaza' : '1 vs 1')}
+        </span>
+      </div>
 
-        {item.esTitular && (
-          <div className="mb-3.5 bg-zinc-950/90 border border-amber-500/40 px-3 py-2 rounded-xl flex items-center justify-start gap-2.5">
-            <CinturonCampeonato tituloId={item.tituloId} className="w-16 h-10 flex-shrink-0" />
-            <span className="text-amber-300 text-[11px] font-black uppercase tracking-wide leading-snug text-left">
-              🏆 Lucha Titular • {tituloObj?.nombre || 'Campeonato'}
-            </span>
+      {item.esTitular && (
+        <div className="mb-3.5 bg-zinc-950/95 border border-amber-500/40 px-3 py-2 rounded-xl flex items-center justify-center gap-2.5">
+          <CinturonCampeonato tituloId={item.tituloId} className="w-14 h-9 flex-shrink-0" />
+          <span className="text-amber-300 text-[10px] font-black uppercase tracking-wide leading-snug text-center">
+            🏆 Lucha Titular • {tituloObj?.nombre || 'Campeonato'}
+          </span>
+        </div>
+      )}
+
+      {participantes.length === 2 ? (
+        <div className="grid grid-cols-1 sm:grid-cols-11 gap-2.5 items-center">
+          <div className="sm:col-span-5 flex items-center gap-3 bg-zinc-950/90 p-3 rounded-xl border border-zinc-800/90">
+            <RenderLuchador nombre={participantes[0]} className="w-16 h-16 flex-shrink-0" />
+            <div className="min-w-0 flex-1 text-left">
+              <div className="text-sm font-black text-white leading-snug break-words">
+                {participantes[0]}
+              </div>
+              <div className="text-[11px] font-semibold text-red-400 leading-snug break-words mt-0.5">
+                Jugador: <span className="text-zinc-200">{buscarManager(participantes[0])}</span>
+              </div>
+            </div>
           </div>
-        )}
 
+          <div className="sm:col-span-1 text-center font-black text-xs tracking-widest text-zinc-400 uppercase py-0.5">
+            VS
+          </div>
+
+          <div className="sm:col-span-5 flex items-center gap-3 bg-zinc-950/90 p-3 rounded-xl border border-zinc-800/90">
+            <RenderLuchador nombre={participantes[1]} className="w-16 h-16 flex-shrink-0" />
+            <div className="min-w-0 flex-1 text-left">
+              <div className="text-sm font-black text-white leading-snug break-words">
+                {participantes[1]}
+              </div>
+              <div className="text-[11px] font-semibold text-red-400 leading-snug break-words mt-0.5">
+                Jugador: <span className="text-zinc-200">{buscarManager(participantes[1])}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 items-center">
-          {participantes.map((nombreLuchador, pIdx) => (
-            <React.Fragment key={pIdx}>
-              <div className="flex items-center justify-start gap-3 bg-zinc-950/85 px-3 py-3 rounded-2xl border border-zinc-800/90">
+          {participantes.map((nombreLuchador, pIdx) => {
+            const esTerceroCentrado = participantes.length === 3 && pIdx === 2;
+            return (
+              <div
+                key={pIdx}
+                className={`flex items-center gap-3 bg-zinc-950/90 p-3 rounded-xl border border-zinc-800/90 ${
+                  esTerceroCentrado ? 'sm:col-span-2 sm:w-1/2 sm:mx-auto' : ''
+                }`}
+              >
                 <RenderLuchador nombre={nombreLuchador} className="w-16 h-16 flex-shrink-0" />
                 <div className="min-w-0 flex-1 text-left">
                   <div className="text-sm font-black text-white leading-snug break-words">
                     {nombreLuchador}
                   </div>
-                  <div className="text-xs font-semibold text-red-400 leading-snug break-words mt-0.5">
+                  <div className="text-[11px] font-semibold text-red-400 leading-snug break-words mt-0.5">
                     Jugador: <span className="text-zinc-200">{buscarManager(nombreLuchador)}</span>
                   </div>
                 </div>
               </div>
-              {pIdx === 0 && participantes.length === 2 && (
-                <div className="sm:hidden text-center font-black text-xs tracking-[0.25em] text-zinc-500 uppercase py-0.5">
-                  VS
-                </div>
-              )}
-            </React.Fragment>
-          ))}
+            );
+          })}
         </div>
-      </div>
+      )}
     </div>
   );
 }
@@ -522,9 +560,10 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
 
   const exportarElementoComoImagen = async (elemento, nombreArchivo, esFhd = false) => {
     if (!elemento) return;
-    const widthObjetivo = esFhd ? 1920 : elemento.scrollWidth || 720;
-    const heightObjetivo = esFhd ? 1080 : elemento.scrollHeight || 600;
-    const escala = esFhd ? 1 : 2.5;
+    const rect = elemento.getBoundingClientRect();
+    const widthObjetivo = esFhd ? 1920 : Math.ceil(rect.width || elemento.scrollWidth || 720);
+    const heightObjetivo = esFhd ? 1080 : Math.ceil(rect.height || elemento.scrollHeight || 600);
+    const escala = esFhd ? 2 : 3;
 
     const canvas = await html2canvas(elemento, {
       useCORS: true,
@@ -532,8 +571,8 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
       backgroundColor: '#09090b',
       width: widthObjetivo,
       height: heightObjetivo,
-      windowWidth: widthObjetivo,
-      windowHeight: heightObjetivo,
+      windowWidth: esFhd ? 1920 : document.documentElement.clientWidth,
+      windowHeight: esFhd ? 1080 : document.documentElement.clientHeight,
       scale: escala,
       scrollX: 0,
       scrollY: 0
@@ -577,7 +616,10 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
 
   const columnasGridFhd =
     listaCartelera.length <= 2 ? 'grid-cols-2' :
-    listaCartelera.length <= 4 ? 'grid-cols-2' : 'grid-cols-3';
+    listaCartelera.length <= 4 ? 'grid-cols-2' :
+    listaCartelera.length <= 6 ? 'grid-cols-3' : 'grid-cols-5';
+
+  const esCompactoFhd = listaCartelera.length > 6;
 
   return (
     <div className="space-y-5">
@@ -638,50 +680,71 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
         <div
           ref={fhdRef}
           style={{ width: '1920px', height: '1080px' }}
-          className="bg-gradient-to-br from-zinc-950 via-zinc-900 to-black text-white p-10 flex flex-col justify-between border-4 border-red-900/60"
+          className="bg-gradient-to-br from-zinc-950 via-zinc-900 to-black text-white p-8 flex flex-col justify-between border-4 border-red-900/60"
         >
-          <div className="flex items-center justify-between border-b border-zinc-800 pb-5">
-            <div className="flex items-center gap-6">
-              <LogoLigaSWD className="h-24 w-auto" />
+          <div className="flex items-center justify-between border-b border-zinc-800 pb-4">
+            <div className="flex items-center gap-5">
+              <LogoLigaSWD className="h-20 w-auto" />
               <div className="text-left">
                 <div className="text-xs font-black tracking-[0.25em] text-red-400 uppercase">SWD WRESTLING • MATCH CARD</div>
-                <div className="text-3xl font-black uppercase text-white mt-1">{tituloShowMostrar}</div>
+                <div className="text-3xl font-black uppercase text-white mt-0.5">{tituloShowMostrar}</div>
               </div>
             </div>
-            <div className="bg-red-600/20 border border-red-500/40 px-5 py-2.5 rounded-2xl text-right">
+            <div className="bg-red-600/20 border border-red-500/40 px-5 py-2 rounded-2xl text-right">
               <div className="text-[11px] font-bold text-red-300 uppercase">Cartelera Oficial</div>
               <div className="text-lg font-black text-white">{listaCartelera.length} {listaCartelera.length === 1 ? 'Lucha' : 'Luchas'}</div>
             </div>
           </div>
 
-          <div className={`grid ${columnasGridFhd} gap-6 flex-1 my-6 items-stretch`}>
+          <div className={`grid ${columnasGridFhd} gap-4 flex-1 my-4 items-stretch`}>
             {listaCartelera.map((item, idx) => {
               const participantes = item.participantes || [];
               const tituloObj = TITULOS_SWD.find(t => t.id === item.tituloId);
 
               return (
-                <div key={item.id || idx} className="bg-zinc-900/95 rounded-2xl border border-zinc-800 p-5 flex flex-col justify-between shadow-xl">
-                  <div className="flex justify-between items-center gap-2 border-b border-zinc-800 pb-2.5 mb-3">
-                    <span className="text-sm font-black text-red-400 uppercase tracking-wider">{item.evento || tituloShowMostrar}</span>
-                    <span className="text-xs font-bold bg-zinc-800 text-zinc-200 px-3 py-1 rounded-full">{item.tipo || '1 vs 1'}</span>
-                  </div>
-
-                  {item.esTitular && (
-                    <div className="mb-3 bg-zinc-950 border border-amber-500/40 px-3.5 py-2 rounded-xl flex items-center gap-3">
-                      <CinturonCampeonato tituloId={item.tituloId} className="w-16 h-10 flex-shrink-0" />
-                      <span className="text-amber-300 text-xs font-black uppercase tracking-wide">
-                        🏆 Lucha Titular • {tituloObj?.nombre || 'Campeonato'}
+                <div
+                  key={item.id || idx}
+                  className={`bg-zinc-900/95 rounded-2xl border border-zinc-800 ${
+                    esCompactoFhd ? 'p-3' : 'p-4'
+                  } flex flex-col justify-between shadow-xl`}
+                >
+                  <div>
+                    <div className="flex justify-between items-center gap-1.5 border-b border-zinc-800 pb-2 mb-2.5">
+                      <span className={`${esCompactoFhd ? 'text-[11px]' : 'text-xs'} font-black text-red-400 uppercase tracking-wider truncate`}>
+                        {item.evento || tituloShowMostrar}
+                      </span>
+                      <span className="text-[10px] font-bold bg-zinc-800 text-zinc-200 px-2 py-0.5 rounded-full flex-shrink-0">
+                        {item.tipo || '1 vs 1'}
                       </span>
                     </div>
-                  )}
 
-                  <div className="grid grid-cols-2 gap-3 my-auto">
+                    {item.esTitular && (
+                      <div className="mb-2.5 bg-zinc-950 border border-amber-500/40 px-2.5 py-1.5 rounded-xl flex items-center gap-2">
+                        <CinturonCampeonato tituloId={item.tituloId} className="w-12 h-7 flex-shrink-0" />
+                        <span className="text-amber-300 text-[10px] font-black uppercase tracking-wide leading-tight">
+                          🏆 {tituloObj?.nombre || 'Campeonato'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className={`grid ${esCompactoFhd ? 'grid-cols-1 gap-2' : 'grid-cols-2 gap-2.5'} my-auto`}>
                     {participantes.map((nombreLuchador, pIdx) => (
-                      <div key={pIdx} className="flex items-center gap-3 bg-zinc-950/90 p-3 rounded-2xl border border-zinc-800">
-                        <RenderLuchador nombre={nombreLuchador} className="w-16 h-16 flex-shrink-0" />
-                        <div className="min-w-0 text-left">
-                          <div className="text-sm font-black text-white leading-snug break-words">{nombreLuchador}</div>
-                          <div className="text-xs font-semibold text-red-400 leading-snug break-words mt-0.5">
+                      <div
+                        key={pIdx}
+                        className={`flex items-center gap-2.5 bg-zinc-950/90 ${
+                          esCompactoFhd ? 'p-2' : 'p-2.5'
+                        } rounded-xl border border-zinc-800`}
+                      >
+                        <RenderLuchador
+                          nombre={nombreLuchador}
+                          className={`${esCompactoFhd ? 'w-12 h-12' : 'w-14 h-14'} flex-shrink-0`}
+                        />
+                        <div className="min-w-0 flex-1 text-left">
+                          <div className={`${esCompactoFhd ? 'text-xs' : 'text-sm'} font-black text-white leading-tight break-words`}>
+                            {nombreLuchador}
+                          </div>
+                          <div className="text-[11px] font-semibold text-red-400 leading-tight break-words mt-0.5">
                             Jugador: <span className="text-zinc-200">{buscarManager(nombreLuchador)}</span>
                           </div>
                         </div>
@@ -693,7 +756,7 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
             })}
           </div>
 
-          <div className="flex justify-between items-center text-xs font-bold text-zinc-400 border-t border-zinc-800/80 pt-3">
+          <div className="flex justify-between items-center text-xs font-bold text-zinc-400 border-t border-zinc-800/80 pt-2.5">
             <span>SWD WRESTLING 2K26 • CARTELERA COMPLETA</span>
             <span>FULL HD 1920×1080</span>
           </div>
