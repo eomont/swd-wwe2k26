@@ -1295,7 +1295,7 @@ function TarjetaLucha({ lucha, setVista }) {
   );
 }
 
-// 6. PANEL ADMIN (ORDEN EXACTO SOLICITADO DE 8 BLOQUES)
+// 6. PANEL ADMIN (ORDEN EXACTO SOLICITADO DE 8 BLOQUES + NUEVA PROPUESTA + TRIPLE AMENAZA IMPAR + MODIFICAR PROPUESTA)
 function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [pass, setPass] = useState('');
   const formCarteleraRef = useRef(null);
@@ -1319,7 +1319,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     setNombreShow(`SWD Show #${shows.length + 1}`);
   }, [shows.length]);
 
-  // 3.- Programar Cartelera
+  // 2.- Bookeo sugerido & 3.- Programar Cartelera
   const showMasReciente = shows.length > 0 ? shows[0].nombre : 'SWD Show #1';
   const [eventoCartelera, setEventoCartelera] = useState(showMasReciente);
   const [tipoCartelera, setTipoCartelera] = useState('1 vs 1');
@@ -1330,6 +1330,11 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [luchadorC, setLuchadorC] = useState('');
   const [luchadorD, setLuchadorD] = useState('');
   const [guardandoCartelera, setGuardandoCartelera] = useState(false);
+
+  const [semillaPropuesta, setSemillaPropuesta] = useState(0);
+  const [propuestasPersonalizadas, setPropuestasPersonalizadas] = useState([]);
+  const [editandoPropuestaId, setEditandoPropuestaId] = useState(null);
+  const [draftPropuesta, setDraftPropuesta] = useState(null);
   const [seleccionadasSugeridas, setSeleccionadasSugeridas] = useState({});
 
   useEffect(() => {
@@ -1357,20 +1362,9 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [tituloSel, setTituloSel] = useState('world_heavyweight');
   const [campeonSel, setCampeonSel] = useState('');
 
-  if (pass !== 'swd2026') {
-    return (
-      <div className="max-w-sm mx-auto mt-10 bg-zinc-900 p-8 rounded-2xl border border-zinc-800 text-center">
-        <div className="text-3xl mb-3">🔒</div>
-        <h2 className="text-lg font-black uppercase mb-2">Zona de Admins SWD</h2>
-        <input type="password" placeholder="Contraseña" className="w-full p-3.5 bg-zinc-950 border border-zinc-800 rounded-xl text-center font-bold tracking-widest text-white outline-none focus:border-red-500" onChange={e => setPass(e.target.value)} />
-      </div>
-    );
-  }
-
-  // Generar propuestas por división (Masculino y Femenino) sin mezclar divisiones ni repetir enfrentamientos
-  const generarPropuestasCartelera = () => {
+  const { propuestasMasculinasBase, propuestasFemeninasBase, historias } = React.useMemo(() => {
     const enfrentamientosPrevios = new Set();
-    const historias = [];
+    const historiasCalc = [];
 
     luchas.forEach(m => {
       const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
@@ -1383,7 +1377,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             : parseInt(m.finishersGanador || 0);
           const totalFin = finG + (parseInt(p.finishers) || 0);
           if (totalFin >= 5) {
-            historias.push({
+            historiasCalc.push({
               texto: `🔥 Rivalidad intensa: ${g} vs ${p.nombre} (${totalFin} Finishers en ${m.evento}). Ideal para luchar por el SWD Intercontinental Championship o SWD United States Championship.`,
               tituloId: 'intercontinental'
             });
@@ -1393,69 +1387,144 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     });
 
     const construirLuchasPorDivision = (div) => {
-      const lista = luchadores.filter(l => l.division === div && l.nombre && l.nombre !== 'Ninguno');
-      const usadosEnPropuesta = new Set();
-      const sugeridas = [];
+      const baseLista = luchadores.filter(l => l.division === div && l.nombre && l.nombre !== 'Ninguno');
+      if (baseLista.length === 0) return [];
 
-      // Primero emparejamientos inéditos dentro de la misma división
+      // Rotación determinística según semillaPropuesta para generar nuevas propuestas
+      const rotacion = baseLista.length > 1 ? (semillaPropuesta % baseLista.length) : 0;
+      const lista = [
+        ...baseLista.slice(rotacion),
+        ...baseLista.slice(0, rotacion)
+      ];
+
+      const usados = new Set();
+      const sugeridas = [];
+      const tituloDefault = div === 'Femenino' ? 'womens_world' : 'world_heavyweight';
+
+      // 1) Emparejamientos inéditos dentro de la misma división
       for (let i = 0; i < lista.length; i++) {
         for (let j = i + 1; j < lista.length; j++) {
           const a = lista[i].nombre;
           const b = lista[j].nombre;
-          if (usadosEnPropuesta.has(a) || usadosEnPropuesta.has(b)) continue;
+          if (usados.has(a) || usados.has(b)) continue;
           const par = [a, b].sort().join(' vs ');
           if (!enfrentamientosPrevios.has(par)) {
-            usadosEnPropuesta.add(a);
-            usadosEnPropuesta.add(b);
+            usados.add(a);
+            usados.add(b);
             sugeridas.push({
-              id: `${div}-${a}-${b}-${sugeridas.length}`,
-              a,
-              b,
+              id: `${div}-1v1-${sugeridas.length}-${semillaPropuesta}`,
+              participantes: [a, b],
               div,
               tipo: '1 vs 1',
-              tituloSugerido: div === 'Femenino' ? 'womens_world' : 'world_heavyweight'
+              tituloSugerido: tituloDefault
             });
           }
         }
       }
 
-      // Si quedan luchadores disponibles sin emparejar en la división, armar combates adicionales sin mezclar división
-      const restantes = lista.filter(l => !usadosEnPropuesta.has(l.nombre));
-      for (let i = 0; i + 1 < restantes.length; i += 2) {
+      // 2) Restantes de la división: si quedan impares (3 o más impares), sugerir lucha de 3 (Triple Amenaza)
+      const restantes = lista.filter(l => !usados.has(l.nombre));
+      let idxR = 0;
+
+      if (restantes.length % 2 === 1 && restantes.length >= 3) {
         sugeridas.push({
-          id: `${div}-extra-${restantes[i].nombre}-${restantes[i + 1].nombre}-${sugeridas.length}`,
-          a: restantes[i].nombre,
-          b: restantes[i + 1].nombre,
+          id: `${div}-3way-${sugeridas.length}-${semillaPropuesta}`,
+          participantes: [restantes[0].nombre, restantes[1].nombre, restantes[2].nombre],
+          div,
+          tipo: 'Triple Amenaza',
+          tituloSugerido: tituloDefault
+        });
+        idxR = 3;
+      }
+
+      for (; idxR + 1 < restantes.length; idxR += 2) {
+        sugeridas.push({
+          id: `${div}-pair-${sugeridas.length}-${semillaPropuesta}`,
+          participantes: [restantes[idxR].nombre, restantes[idxR + 1].nombre],
           div,
           tipo: '1 vs 1',
-          tituloSugerido: div === 'Femenino' ? 'womens_world' : 'world_heavyweight'
+          tituloSugerido: tituloDefault
         });
       }
 
       return sugeridas;
     };
 
-    const propuestasMasculinas = construirLuchasPorDivision('Masculino');
-    const propuestasFemeninas = construirLuchasPorDivision('Femenino');
-    const todasPropuestas = [...propuestasMasculinas, ...propuestasFemeninas];
-
     return {
-      propuestasMasculinas,
-      propuestasFemeninas,
-      todasPropuestas,
-      historias: historias.slice(0, 4)
+      propuestasMasculinasBase: construirLuchasPorDivision('Masculino'),
+      propuestasFemeninasBase: construirLuchasPorDivision('Femenino'),
+      historias: historiasCalc.slice(0, 4)
     };
+  }, [luchas, luchadores, semillaPropuesta]);
+
+  useEffect(() => {
+    const combinadas = [...propuestasMasculinasBase, ...propuestasFemeninasBase];
+    setPropuestasPersonalizadas(combinadas);
+    setEditandoPropuestaId(null);
+    setDraftPropuesta(null);
+    const seleccionInicial = {};
+    combinadas.forEach(p => {
+      seleccionInicial[p.id] = true;
+    });
+    setSeleccionadasSugeridas(seleccionInicial);
+  }, [propuestasMasculinasBase, propuestasFemeninasBase]);
+
+  if (pass !== 'swd2026') {
+    return (
+      <div className="max-w-sm mx-auto mt-10 bg-zinc-900 p-8 rounded-2xl border border-zinc-800 text-center">
+        <div className="text-3xl mb-3">🔒</div>
+        <h2 className="text-lg font-black uppercase mb-2">Zona de Admins SWD</h2>
+        <input type="password" placeholder="Contraseña" className="w-full p-3.5 bg-zinc-950 border border-zinc-800 rounded-xl text-center font-bold tracking-widest text-white outline-none focus:border-red-500" onChange={e => setPass(e.target.value)} />
+      </div>
+    );
+  }
+
+  const generarNuevaPropuesta = () => {
+    setSemillaPropuesta(prev => prev + 1);
   };
 
-  const { propuestasMasculinas, propuestasFemeninas, todasPropuestas, historias } = generarPropuestasCartelera();
+  const iniciarEdicionPropuesta = (prop) => {
+    setEditandoPropuestaId(prop.id);
+    const partes = [...(prop.participantes || [])];
+    if (prop.tipo === 'Triple Amenaza' && partes.length < 3) {
+      partes.push('');
+    }
+    setDraftPropuesta({
+      ...prop,
+      participantes: partes
+    });
+  };
+
+  const guardarEdicionPropuesta = () => {
+    if (!draftPropuesta) return;
+    const limpiaParticipantes = (draftPropuesta.participantes || []).filter(Boolean);
+    const requeridos = draftPropuesta.tipo === 'Triple Amenaza' ? 3 : 2;
+    if (limpiaParticipantes.length < requeridos) {
+      return alert(`Selecciona ${requeridos} luchadores para esta lucha.`);
+    }
+    if (new Set(limpiaParticipantes).size !== limpiaParticipantes.length) {
+      return alert('No puedes repetir al mismo luchador en la misma lucha.');
+    }
+
+    setPropuestasPersonalizadas(prev =>
+      prev.map(item =>
+        item.id === draftPropuesta.id
+          ? { ...draftPropuesta, participantes: limpiaParticipantes }
+          : item
+      )
+    );
+    setEditandoPropuestaId(null);
+    setDraftPropuesta(null);
+  };
 
   const cargarSugerenciaEnFormulario = (sug) => {
+    const parts = sug.participantes || [];
     setEventoCartelera(showMasReciente);
-    setTipoCartelera('1 vs 1');
-    setLuchadorA(sug.a);
-    setLuchadorB(sug.b);
-    setLuchadorC('');
-    setLuchadorD('');
+    setTipoCartelera(sug.tipo || '1 vs 1');
+    setLuchadorA(parts[0] || '');
+    setLuchadorB(parts[1] || '');
+    setLuchadorC(parts[2] || '');
+    setLuchadorD(parts[3] || '');
     if (formCarteleraRef.current) {
       formCarteleraRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
@@ -1476,16 +1545,17 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     try {
       const eventoDestino = eventoCartelera.trim() || showMasReciente;
       for (const sug of listaParaPublicar) {
+        const parts = (sug.participantes || []).filter(Boolean);
+        if (parts.length < 2) continue;
         await addDoc(collection(db, 'cartelera'), {
           evento: eventoDestino,
-          tipo: sug.tipo || '1 vs 1',
+          tipo: sug.tipo || (parts.length >= 3 ? 'Triple Amenaza' : '1 vs 1'),
           esTitular: false,
           tituloId: null,
-          participantes: [sug.a, sug.b],
+          participantes: parts,
           creado: new Date().toISOString()
         });
       }
-      setSeleccionadasSugeridas({});
       alert(`📋 Se publicaron ${listaParaPublicar.length} luchas en la cartelera de ${eventoDestino}.`);
     } catch (err) {
       alert('❌ No se pudo publicar la cartelera. Revisa las reglas de "cartelera" en Firestore.');
@@ -1707,7 +1777,89 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     (a, b) => new Date(b.fecha || 0) - new Date(a.fecha || 0)
   );
 
-  const sugeridasSeleccionadasLista = todasPropuestas.filter(s => seleccionadasSugeridas[s.id]);
+  const propuestasMasculinas = propuestasPersonalizadas.filter(p => p.div === 'Masculino');
+  const propuestasFemeninas = propuestasPersonalizadas.filter(p => p.div === 'Femenino');
+  const sugeridasSeleccionadasLista = propuestasPersonalizadas.filter(s => seleccionadasSugeridas[s.id]);
+
+  const renderEditorPropuestaInline = (prop) => {
+    if (!draftPropuesta || editandoPropuestaId !== prop.id) return null;
+    const candidatosDiv = luchadores.filter(l => l.division === prop.div && l.nombre && l.nombre !== 'Ninguno');
+    const esTriple = draftPropuesta.tipo === 'Triple Amenaza';
+
+    return (
+      <div
+        onClick={e => e.stopPropagation()}
+        className="mt-2.5 pt-2.5 border-t border-zinc-800 space-y-2.5 text-left"
+      >
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Tipo de lucha</label>
+            <select
+              value={draftPropuesta.tipo}
+              onChange={e => {
+                const nuevoTipo = e.target.value;
+                const copiaParts = [...(draftPropuesta.participantes || [])];
+                if (nuevoTipo === 'Triple Amenaza' && copiaParts.length < 3) copiaParts.push('');
+                if (nuevoTipo === '1 vs 1') copiaParts.splice(2);
+                setDraftPropuesta({ ...draftPropuesta, tipo: nuevoTipo, participantes: copiaParts });
+              }}
+              className="w-full p-2 bg-zinc-950 border border-zinc-700 rounded-lg text-xs text-white"
+            >
+              <option value="1 vs 1">1 vs 1</option>
+              <option value="Triple Amenaza">Triple Amenaza</option>
+            </select>
+          </div>
+          <div>
+            <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Título sugerido</label>
+            <select
+              value={draftPropuesta.tituloSugerido}
+              onChange={e => setDraftPropuesta({ ...draftPropuesta, tituloSugerido: e.target.value })}
+              className="w-full p-2 bg-zinc-950 border border-zinc-700 rounded-lg text-xs text-white"
+            >
+              {TITULOS_SWD.map(t => <option key={t.id} value={t.id}>{t.nombre}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {[0, 1, ...(esTriple ? [2] : [])].map(pIdx => (
+            <select
+              key={pIdx}
+              value={draftPropuesta.participantes[pIdx] || ''}
+              onChange={e => {
+                const copiaParts = [...(draftPropuesta.participantes || [])];
+                copiaParts[pIdx] = e.target.value;
+                setDraftPropuesta({ ...draftPropuesta, participantes: copiaParts });
+              }}
+              className="p-2 bg-zinc-950 border border-zinc-700 rounded-lg text-xs text-white"
+            >
+              <option value="">Luchador {pIdx + 1}...</option>
+              {candidatosDiv.map(c => (
+                <option key={c.id} value={c.nombre}>{c.nombre} ({c.manager})</option>
+              ))}
+            </select>
+          ))}
+        </div>
+
+        <div className="flex justify-end gap-2">
+          <button
+            type="button"
+            onClick={() => { setEditandoPropuestaId(null); setDraftPropuesta(null); }}
+            className="px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-bold uppercase"
+          >
+            Cancelar
+          </button>
+          <button
+            type="button"
+            onClick={guardarEdicionPropuesta}
+            className="px-3 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-[10px] font-black uppercase"
+          >
+            Guardar lucha
+          </button>
+        </div>
+      </div>
+    );
+  };
 
   const renderListaPropuestas = (tituloDiv, listaProp) => (
     <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800 space-y-2.5">
@@ -1721,30 +1873,43 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
         <div className="space-y-2">
           {listaProp.map(sug => {
             const marcada = Boolean(seleccionadasSugeridas[sug.id]);
+            const textoRivalidad = (sug.participantes || []).join(' vs ');
             return (
               <div
                 key={sug.id}
                 onClick={() => toggleSeleccionSugerida(sug.id)}
-                className={`p-2.5 rounded-xl border text-xs flex flex-wrap items-center justify-between gap-2 cursor-pointer transition-colors ${
+                className={`p-2.5 rounded-xl border text-xs transition-colors cursor-pointer ${
                   marcada
                     ? 'bg-red-950/30 border-red-500/60'
                     : 'bg-zinc-900 border-zinc-800 hover:border-zinc-700'
                 }`}
               >
-                <div className="flex items-center gap-2.5 min-w-0 text-left">
-                  <input
-                    type="checkbox"
-                    checked={marcada}
-                    onChange={() => {}}
-                    onClick={e => e.stopPropagation()}
-                    className="w-4 h-4 accent-red-600 cursor-pointer"
-                  />
-                  <div className="min-w-0">
-                    <div className="font-bold text-white truncate">{sug.a} vs {sug.b}</div>
-                    <div className="text-[10px] text-zinc-400">{sug.div} • {sug.tipo}</div>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0 text-left">
+                    <input
+                      type="checkbox"
+                      checked={marcada}
+                      onChange={() => {}}
+                      onClick={e => e.stopPropagation()}
+                      className="w-4 h-4 accent-red-600 cursor-pointer"
+                    />
+                    <div className="min-w-0">
+                      <div className="font-bold text-white break-words">{textoRivalidad}</div>
+                      <div className="text-[10px] text-zinc-400">{sug.div} • {sug.tipo}</div>
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2 flex-shrink-0" onClick={e => e.stopPropagation()}>
+                    <CinturonCampeonato tituloId={sug.tituloSugerido} className="w-11 h-7" />
+                    <button
+                      type="button"
+                      onClick={() => iniciarEdicionPropuesta(sug)}
+                      className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-[10px] uppercase px-2.5 py-1.5 rounded-lg border border-zinc-700 transition-colors"
+                    >
+                      Modificar
+                    </button>
                   </div>
                 </div>
-                <CinturonCampeonato tituloId={sug.tituloSugerido} className="w-12 h-8 flex-shrink-0" />
+                {renderEditorPropuestaInline(sug)}
               </div>
             );
           })}
@@ -1939,31 +2104,56 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
       </div>
 
       {/* 2.- BOOKEO SUGERIDO PARA ADMINS */}
-      <div className="bg-zinc-900 p-6 rounded-2xl border border-red-900/50">
-        <h2 className="text-lg font-black uppercase text-red-400 mb-4">2.- Bookeo Sugerido para Admins</h2>
+      <div className="bg-zinc-900 p-6 rounded-2xl border border-red-900/50 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-black uppercase text-red-400">2.- Bookeo Sugerido para Admins</h2>
+          <button
+            type="button"
+            onClick={generarNuevaPropuesta}
+            className="bg-zinc-800 hover:bg-zinc-700 text-white font-black text-xs uppercase px-3.5 py-2 rounded-xl border border-zinc-700 transition-colors"
+          >
+            Generar nueva propuesta
+          </button>
+        </div>
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="bg-zinc-950 p-4 rounded-xl border border-zinc-800">
             <h3 className="text-xs font-black uppercase text-zinc-400 mb-2">✨ Luchas Inéditas (Misma División)</h3>
-            {todasPropuestas.length === 0 ? <p className="text-xs text-zinc-500">Agrega más luchadores o ya se enfrentaron todos.</p> : (
+            {propuestasPersonalizadas.length === 0 ? (
+              <p className="text-xs text-zinc-500">Agrega más luchadores o ya se enfrentaron todos.</p>
+            ) : (
               <ul className="space-y-2 text-xs">
-                {todasPropuestas.slice(0, 8).map((c, i) => (
-                  <li key={i} className="bg-zinc-900 p-2.5 rounded-lg border border-zinc-800 flex items-center justify-between gap-2">
-                    <div className="text-left min-w-0">
-                      <div className="font-bold text-white truncate">{c.a} vs {c.b}</div>
-                      <div className="text-[10px] text-zinc-500">{c.div}</div>
-                    </div>
-                    <div className="flex items-center gap-2 flex-shrink-0">
-                      <CinturonCampeonato tituloId={c.tituloSugerido} className="w-11 h-7" />
-                      <button
-                        type="button"
-                        onClick={() => cargarSugerenciaEnFormulario(c)}
-                        className="bg-red-600 hover:bg-red-700 text-white font-bold text-[10px] uppercase px-2.5 py-1.5 rounded-lg transition-colors"
-                      >
-                        Agregar a cartelera
-                      </button>
-                    </div>
-                  </li>
-                ))}
+                {propuestasPersonalizadas.slice(0, 8).map((c) => {
+                  const textoLucha = (c.participantes || []).join(' vs ');
+                  return (
+                    <li key={c.id} className="bg-zinc-900 p-2.5 rounded-lg border border-zinc-800 space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-left min-w-0">
+                          <div className="font-bold text-white break-words">{textoLucha}</div>
+                          <div className="text-[10px] text-zinc-500">{c.div} • {c.tipo}</div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 flex-shrink-0">
+                          <CinturonCampeonato tituloId={c.tituloSugerido} className="w-11 h-7" />
+                          <button
+                            type="button"
+                            onClick={() => iniciarEdicionPropuesta(c)}
+                            className="bg-zinc-800 hover:bg-zinc-700 text-zinc-200 font-bold text-[10px] uppercase px-2.5 py-1.5 rounded-lg border border-zinc-700 transition-colors"
+                          >
+                            Modificar
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => cargarSugerenciaEnFormulario(c)}
+                            className="bg-red-600 hover:bg-red-700 text-white font-bold text-[10px] uppercase px-2.5 py-1.5 rounded-lg transition-colors"
+                          >
+                            Agregar a cartelera
+                          </button>
+                        </div>
+                      </div>
+                      {renderEditorPropuestaInline(c)}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </div>
@@ -1984,9 +2174,18 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
         </div>
       </div>
 
-      {/* 3.- PROGRAMAR CARTELERA (CON PROPUESTAS POR DEFECTO MASCULINO Y FEMENINO) */}
+      {/* 3.- PROGRAMAR CARTELERA */}
       <div ref={formCarteleraRef} className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800 space-y-4">
-        <h2 className="text-lg font-black uppercase">3.- Programar Cartelera</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-black uppercase">3.- Programar Cartelera</h2>
+          <button
+            type="button"
+            onClick={generarNuevaPropuesta}
+            className="bg-zinc-800 hover:bg-zinc-700 text-white font-black text-xs uppercase px-3.5 py-2 rounded-xl border border-zinc-700 transition-colors"
+          >
+            Generar nueva propuesta
+          </button>
+        </div>
 
         <div className="space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2000,15 +2199,15 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                 onClick={() => publicarListaSugeridas(sugeridasSeleccionadasLista)}
                 className="bg-red-600 hover:bg-red-700 disabled:opacity-40 text-white font-black text-[11px] uppercase px-3 py-1.5 rounded-lg transition-colors"
               >
-                Publicar seleccionadas ({sugeridasSeleccionadasLista.length})
+                Publicar luchas seleccionadas ({sugeridasSeleccionadasLista.length})
               </button>
               <button
                 type="button"
-                disabled={guardandoCartelera || todasPropuestas.length === 0}
-                onClick={() => publicarListaSugeridas(todasPropuestas)}
+                disabled={guardandoCartelera || propuestasPersonalizadas.length === 0}
+                onClick={() => publicarListaSugeridas(propuestasPersonalizadas)}
                 className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white font-black text-[11px] uppercase px-3 py-1.5 rounded-lg transition-colors"
               >
-                Publicar cartelera completa ({todasPropuestas.length})
+                Publicar cartelera completa ({propuestasPersonalizadas.length})
               </button>
             </div>
           </div>
