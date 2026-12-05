@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
+import html2canvas from 'html2canvas';
 import { initializeApp } from 'firebase/app';
 import { getFirestore, collection, addDoc, deleteDoc, doc, setDoc, updateDoc, onSnapshot } from 'firebase/firestore';
 
@@ -226,17 +227,12 @@ const crearSlug = (nombre = '') =>
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '');
 
-function obtenerRutasRender(nombre = '') {
-  const slug = crearSlug(nombre);
-  if (!slug) return [];
-  return ['png', 'jpg', 'jpeg', 'webp'].map(ext => `/renders/${slug}.${ext}`);
-}
-
 function RenderLuchador({ nombre, className = 'w-24 h-24' }) {
   const [extIdx, setExtIdx] = useState(0);
   const [sinFoto, setSinFoto] = useState(false);
 
-  const candidatos = React.useMemo(() => obtenerRutasRender(nombre), [nombre]);
+  const slug = crearSlug(nombre);
+  const extensiones = ['png', 'jpg', 'jpeg', 'webp'];
 
   useEffect(() => {
     setExtIdx(0);
@@ -250,7 +246,7 @@ function RenderLuchador({ nombre, className = 'w-24 h-24' }) {
     .map(p => p[0].toUpperCase())
     .join('');
 
-  if (sinFoto || extIdx >= candidatos.length) {
+  if (sinFoto || !slug) {
     return (
       <div className={`${className} rounded-2xl bg-gradient-to-br from-zinc-800 to-zinc-950 border border-zinc-700/80 flex items-center justify-center font-black text-xl text-red-400 shadow-inner select-none`}>
         {iniciales}
@@ -258,12 +254,14 @@ function RenderLuchador({ nombre, className = 'w-24 h-24' }) {
     );
   }
 
+  const srcActual = `/renders/${slug}.${extensiones[extIdx]}`;
+
   return (
     <img
-      src={candidatos[extIdx]}
+      src={srcActual}
       alt={nombre}
       onError={() => {
-        if (extIdx + 1 < candidatos.length) {
+        if (extIdx + 1 < extensiones.length) {
           setExtIdx(extIdx + 1);
         } else {
           setSinFoto(true);
@@ -400,233 +398,14 @@ function calcularSiguienteNumeroTematica(tematica, showsExistentes = []) {
 function obtenerEstipulacionConPrioridadNormal(indice, semilla = 0) {
   const alternativas = ESTIPULACIONES_LUCHA.filter(e => e !== "Normal Match");
   const hash = Math.abs((indice * 7 + semilla * 13 + 3) % 10);
-  // 70% de prioridad para "Normal Match" (0..6) y 30% de mix (7..9)
   if (hash < 7) return "Normal Match";
   return alternativas[(indice + semilla) % alternativas.length];
-}
-
-function cargarImagenSegura(rutas = []) {
-  return new Promise((resolve) => {
-    let idx = 0;
-    const probarSiguiente = () => {
-      if (idx >= rutas.length) {
-        resolve(null);
-        return;
-      }
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.onload = () => resolve(img);
-      img.onerror = () => {
-        idx++;
-        probarSiguiente();
-      };
-      img.src = rutas[idx];
-    };
-    probarSiguiente();
-  });
-}
-
-function dibujarImagenCover(ctx, img, x, y, w, h, radius = 24) {
-  ctx.save();
-  ctx.beginPath();
-  ctx.roundRect(x, y, w, h, radius);
-  ctx.clip();
-
-  const imgRatio = img.width / img.height;
-  const boxRatio = w / h;
-  let drawW = w;
-  let drawH = h;
-  let offsetX = x;
-  let offsetY = y;
-
-  if (imgRatio > boxRatio) {
-    drawW = h * imgRatio;
-    offsetX = x - (drawW - w) / 2;
-  } else {
-    drawH = w / imgRatio;
-    offsetY = y;
-  }
-
-  ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
-  ctx.restore();
-}
-
-async function generarCanvasTemplateLucha({ item, showObj, buscarManager }) {
-  const width = 1920;
-  const height = 1080;
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-
-  const tematica = showObj?.tematica || '';
-  const slugTematica = crearSlug(tematica);
-  const esSmackdown =
-    tematica.toLowerCase().includes('smackdown') ||
-    (item.evento || '').toLowerCase().includes('smackdown');
-  const esRaw =
-    tematica.toLowerCase().includes('raw') ||
-    (item.evento || '').toLowerCase().includes('raw');
-
-  const rutasTemplate = [
-    ...(slugTematica ? [`/templates/${slugTematica}.jpg`, `/templates/${slugTematica}.png`, `/templates/${slugTematica}.webp`] : []),
-    ...(esSmackdown ? ['/templates/smackdown.jpg', '/templates/smackdown.png'] : []),
-    ...(esRaw ? ['/templates/raw.jpg', '/templates/raw.png'] : []),
-    '/templates/default.jpg',
-    '/templates/default.png'
-  ];
-
-  const bgTemplate = await cargarImagenSegura(rutasTemplate);
-
-  if (bgTemplate) {
-    ctx.drawImage(bgTemplate, 0, 0, width, height);
-  } else {
-    const grad = ctx.createLinearGradient(0, 0, width, height);
-    if (esSmackdown) {
-      grad.addColorStop(0, '#07142b');
-      grad.addColorStop(0.5, '#0b2554');
-      grad.addColorStop(1, '#050811');
-    } else {
-      grad.addColorStop(0, '#290707');
-      grad.addColorStop(0.5, '#590d0d');
-      grad.addColorStop(1, '#09090b');
-    }
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, width, height);
-
-    // Franja inferior de respaldo si no hay imagen de template cargada
-    ctx.fillStyle = 'rgba(15, 18, 26, 0.9)';
-    ctx.fillRect(0, height - 150, width, 150);
-  }
-
-  const participantes = item.participantes || [];
-  const estipulacionTexto = item.estipulacion || 'Normal Match';
-
-  const dibujarLuchadorLateral = async (nombreLuchador, lado) => {
-    if (!nombreLuchador) return;
-    const esIzq = lado === 'izq';
-    const renderW = 340;
-    const renderH = 380;
-    const renderY = 235;
-    const renderX = esIzq ? 130 : width - 130 - renderW;
-
-    const imgRender = await cargarImagenSegura(obtenerRutasRender(nombreLuchador));
-
-    ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
-    ctx.shadowBlur = 24;
-    ctx.shadowOffsetY = 10;
-
-    if (imgRender) {
-      dibujarImagenCover(ctx, imgRender, renderX, renderY, renderW, renderH, 28);
-    } else {
-      ctx.fillStyle = 'rgba(20, 20, 25, 0.92)';
-      ctx.beginPath();
-      ctx.roundRect(renderX, renderY, renderW, renderH, 28);
-      ctx.fill();
-
-      ctx.fillStyle = '#f87171';
-      ctx.font = '900 96px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const ini = nombreLuchador.split(/\s+/).slice(0, 2).map(p => p[0] || '').join('').toUpperCase();
-      ctx.fillText(ini, renderX + renderW / 2, renderY + renderH / 2);
-    }
-
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.22)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.roundRect(renderX, renderY, renderW, renderH, 28);
-    ctx.stroke();
-    ctx.restore();
-
-    // Nombre del luchador (resaltado) y jugador (visible debajo, más sobrio)
-    const textoCentroX = renderX + renderW / 2;
-    const nombreY = renderY + renderH + 56;
-    const jugadorY = nombreY + 46;
-
-    ctx.save();
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.95)';
-    ctx.shadowBlur = 14;
-    ctx.shadowOffsetY = 4;
-
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '900 44px sans-serif';
-    ctx.fillText(nombreLuchador, textoCentroX, nombreY, renderW + 140);
-
-    const managerTexto = buscarManager(nombreLuchador);
-    ctx.fillStyle = 'rgba(228, 228, 231, 0.85)';
-    ctx.font = '600 24px sans-serif';
-    ctx.fillText(`Jugador: ${managerTexto}`, textoCentroX, jugadorY, renderW + 140);
-    ctx.restore();
-  };
-
-  if (participantes.length === 2) {
-    await dibujarLuchadorLateral(participantes[0], 'izq');
-    await dibujarLuchadorLateral(participantes[1], 'der');
-  } else if (participantes.length >= 3) {
-    // Izquierda: primer luchador; Derecha: segundo y tercero apilados sin tapar el VS central
-    await dibujarLuchadorLateral(participantes[0], 'izq');
-
-    const extraX = width - 410;
-    const extraW = 280;
-    const extraH = 210;
-    const extraY1 = 195;
-    const extraY2 = 450;
-
-    for (let idx = 1; idx < Math.min(participantes.length, 3); idx++) {
-      const pName = participantes[idx];
-      const yBox = idx === 1 ? extraY1 : extraY2;
-      const imgP = await cargarImagenSegura(obtenerRutasRender(pName));
-
-      ctx.save();
-      ctx.shadowColor = 'rgba(0, 0, 0, 0.75)';
-      ctx.shadowBlur = 18;
-      if (imgP) {
-        dibujarImagenCover(ctx, imgP, extraX, yBox, extraW, extraH, 22);
-      } else {
-        ctx.fillStyle = 'rgba(24, 24, 27, 0.92)';
-        ctx.beginPath();
-        ctx.roundRect(extraX, yBox, extraW, extraH, 22);
-        ctx.fill();
-      }
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.2)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.roundRect(extraX, yBox, extraW, extraH, 22);
-      ctx.stroke();
-
-      ctx.textAlign = 'center';
-      ctx.fillStyle = '#ffffff';
-      ctx.font = '900 28px sans-serif';
-      ctx.fillText(pName, extraX + extraW / 2, yBox + extraH + 28, extraW + 90);
-
-      ctx.fillStyle = 'rgba(228, 228, 231, 0.85)';
-      ctx.font = '600 18px sans-serif';
-      ctx.fillText(`Jugador: ${buscarManager(pName)}`, extraX + extraW / 2, yBox + extraH + 54, extraW + 90);
-      ctx.restore();
-    }
-  }
-
-  // Espacio inferior del template: únicamente el tipo de estipulación centrado
-  ctx.save();
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  ctx.shadowColor = 'rgba(0, 0, 0, 0.9)';
-  ctx.shadowBlur = 12;
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '900 42px sans-serif';
-  ctx.fillText(estipulacionTexto, width / 2, height - 76, 900);
-  ctx.restore();
-
-  return canvas;
 }
 
 function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
   const participantes = item.participantes || [];
   const tituloObj = TITULOS_SWD.find(t => t.id === item.tituloId);
+  const esTriple = participantes.length === 3;
   const estipulacionTexto = item.estipulacion || 'Normal Match';
 
   return (
@@ -641,8 +420,8 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
             {item.evento || 'SWD Show'}
           </span>
         </div>
-        <span className="text-[10px] font-black bg-zinc-800 text-amber-300 border border-amber-500/30 px-3 py-1 rounded-full uppercase tracking-wider flex-shrink-0">
-          {estipulacionTexto}
+        <span className="text-[10px] font-black bg-zinc-800 text-zinc-100 px-3 py-1 rounded-full uppercase tracking-wider flex-shrink-0">
+          {item.tipo || (esTriple ? 'Triple Amenaza' : '1 vs 1')} • {estipulacionTexto}
         </span>
       </div>
 
@@ -663,8 +442,8 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
               <div className="text-sm font-black text-white leading-snug break-words">
                 {participantes[0]}
               </div>
-              <div className="text-[11px] font-medium text-zinc-400 leading-snug break-words mt-0.5">
-                Jugador: <span className="text-zinc-300">{buscarManager(participantes[0])}</span>
+              <div className="text-[11px] font-semibold text-red-400 leading-snug break-words mt-0.5">
+                Jugador: <span className="text-zinc-200">{buscarManager(participantes[0])}</span>
               </div>
             </div>
           </div>
@@ -679,8 +458,8 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
               <div className="text-sm font-black text-white leading-snug break-words">
                 {participantes[1]}
               </div>
-              <div className="text-[11px] font-medium text-zinc-400 leading-snug break-words mt-0.5">
-                Jugador: <span className="text-zinc-300">{buscarManager(participantes[1])}</span>
+              <div className="text-[11px] font-semibold text-red-400 leading-snug break-words mt-0.5">
+                Jugador: <span className="text-zinc-200">{buscarManager(participantes[1])}</span>
               </div>
             </div>
           </div>
@@ -701,8 +480,8 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
                   <div className="text-sm font-black text-white leading-snug break-words">
                     {nombreLuchador}
                   </div>
-                  <div className="text-[11px] font-medium text-zinc-400 leading-snug break-words mt-0.5">
-                    Jugador: <span className="text-zinc-300">{buscarManager(nombreLuchador)}</span>
+                  <div className="text-[11px] font-semibold text-red-400 leading-snug break-words mt-0.5">
+                    Jugador: <span className="text-zinc-200">{buscarManager(nombreLuchador)}</span>
                   </div>
                 </div>
               </div>
@@ -848,7 +627,7 @@ function VistaCampeones({ campeones, luchadores }) {
   );
 }
 
-// 1B. VISTA CARTELERA
+// 1B. VISTA CARTELERA (HTML2CANVAS ORIGINAL + COMPARTIR TODOS LOS MATCHES)
 function VistaCartelera({ cartelera, luchadores, shows }) {
   const singleMatchRefs = useRef({});
   const [compartiendoTodos, setCompartiendoTodos] = useState(false);
@@ -881,6 +660,26 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
   const buscarManager = (nombreLuchador) =>
     luchadores.find(l => l.nombre === nombreLuchador)?.manager || 'Sin asignar';
 
+  const renderizarCanvasDeElemento = async (elemento) => {
+    if (!elemento) return null;
+    const rect = elemento.getBoundingClientRect();
+    const widthObjetivo = Math.ceil(rect.width || elemento.scrollWidth || 720);
+    const heightObjetivo = Math.ceil(rect.height || elemento.scrollHeight || 600);
+
+    return html2canvas(elemento, {
+      useCORS: true,
+      allowTaint: true,
+      backgroundColor: '#09090b',
+      width: widthObjetivo,
+      height: heightObjetivo,
+      windowWidth: document.documentElement.clientWidth,
+      windowHeight: document.documentElement.clientHeight,
+      scale: 3,
+      scrollX: 0,
+      scrollY: 0
+    });
+  };
+
   const canvasABlob = (canvas) =>
     new Promise((resolve) => {
       canvas.toBlob((blob) => resolve(blob), 'image/png', 1.0);
@@ -888,13 +687,11 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
 
   const crearImagenDeLucha = async (item, idx) => {
     const clave = item.id || idx;
+    const el = singleMatchRefs.current[clave];
+    if (!el) return;
     setGenerandoId(clave);
     try {
-      const canvas = await generarCanvasTemplateLucha({
-        item,
-        showObj: showActivo,
-        buscarManager
-      });
+      const canvas = await renderizarCanvasDeElemento(el);
       if (!canvas) return;
       const blob = await canvasABlob(canvas);
       if (!blob) return;
@@ -923,11 +720,11 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
 
       for (let i = 0; i < listaCartelera.length; i++) {
         const item = listaCartelera[i];
-        const canvas = await generarCanvasTemplateLucha({
-          item,
-          showObj: showActivo,
-          buscarManager
-        });
+        const clave = item.id || i;
+        const el = singleMatchRefs.current[clave];
+        if (!el) continue;
+
+        const canvas = await renderizarCanvasDeElemento(el);
         if (!canvas) continue;
         const blob = await canvasABlob(canvas);
         if (!blob) continue;
@@ -1613,35 +1410,15 @@ function TarjetaLucha({ lucha, setVista }) {
   const ganadores = lucha.ganadores && lucha.ganadores.length > 0 ? lucha.ganadores : (lucha.ganador ? [lucha.ganador] : []);
 
   const compartir = async () => {
-    const canvas = document.createElement('canvas');
-    canvas.width = 900;
-    canvas.height = 1200;
-    const ctx = canvas.getContext('2d');
-
-    ctx.fillStyle = '#09090b';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'center';
-    ctx.font = '900 40px sans-serif';
-    ctx.fillText(lucha.evento || 'SWD Show', canvas.width / 2, 90);
-
-    ctx.fillStyle = '#fbbf24';
-    ctx.font = '800 28px sans-serif';
-    ctx.fillText(lucha.estipulacion || lucha.tipo || 'Normal Match', canvas.width / 2, 140);
-
-    ctx.fillStyle = '#34d399';
-    ctx.font = '900 34px sans-serif';
-    ctx.fillText(`GANADOR: ${ganadores.join(' y ')}`, canvas.width / 2, 240);
-
-    let yCursor = 340;
-    (lucha.perdedores || []).forEach(p => {
-      ctx.fillStyle = '#e4e4e7';
-      ctx.font = '700 26px sans-serif';
-      ctx.fillText(`Rival: ${p.nombre} • ${p.finishers} Finishers`, canvas.width / 2, yCursor);
-      yCursor += 55;
+    const altoElemento = ref.current?.scrollHeight || 900;
+    const escalaSegura = Math.min(3, Math.max(1.5, 4500 / altoElemento));
+    const canvas = await html2canvas(ref.current, {
+      useCORS: true,
+      allowTaint: true,
+      backgroundColor: '#09090b',
+      scale: escalaSegura,
+      scrollY: -window.scrollY
     });
-
     canvas.toBlob(async (blob) => {
       if (!blob) return;
       const file = new File([blob], 'resultado_swd.png', { type: 'image/png' });
@@ -1720,7 +1497,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [pass, setPass] = useState('');
   const formCarteleraRef = useRef(null);
 
-  // 1.- Crear Show y control de reportes (con Temática y consecutivo sin repetir)
   const [tematicaShow, setTematicaShow] = useState('RAW');
   const numeroConsecutivoCalc = calcularSiguienteNumeroTematica(tematicaShow, shows);
   const [nombreShow, setNombreShow] = useState(`SWD RAW #${numeroConsecutivoCalc}`);
@@ -1743,7 +1519,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [editReportesActivos, setEditReportesActivos] = useState(true);
   const [avisoEditRepetido, setAvisoEditRepetido] = useState(false);
 
-  // 2.- Bookeo sugerido & 3.- Programar Cartelera
   const showMasReciente = shows.length > 0 ? shows[0].nombre : 'SWD RAW #1';
   const [eventoCartelera, setEventoCartelera] = useState(showMasReciente);
   const [tipoCartelera, setTipoCartelera] = useState('1 vs 1');
@@ -1768,22 +1543,18 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     }
   }, [shows]);
 
-  // 4.- Inscribir Luchador al roster
   const [division, setDivision] = useState('Masculino');
   const [nombre, setNombre] = useState('');
   const [nombreCustom, setNombreCustom] = useState('');
   const [manager, setManager] = useState('');
 
-  // 5.- Cambiar Luchador
   const [jugadorCambioId, setJugadorCambioId] = useState('');
   const [nuevoLuchadorSel, setNuevoLuchadorSel] = useState('');
   const [nuevoLuchadorCustom, setNuevoLuchadorCustom] = useState('');
   const [avisoLuchadorAsignado, setAvisoLuchadorAsignado] = useState(false);
 
-  // 6.- Eliminar Jugador
   const [jugadorEliminarId, setJugadorEliminarId] = useState('');
 
-  // 7.- Asignar campeón
   const [tituloSel, setTituloSel] = useState('world_heavyweight');
   const [campeonSel, setCampeonSel] = useState('');
 
