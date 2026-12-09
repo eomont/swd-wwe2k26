@@ -402,6 +402,12 @@ function obtenerEstipulacionConPrioridadNormal(indice, semilla = 0) {
   return alternativas[(indice + semilla) % alternativas.length];
 }
 
+function claveFirmaLucha(evento = '', participantes = [], estipulacion = '') {
+  const partsOrdenados = [...(participantes || [])].filter(Boolean).sort().join('|').toLowerCase();
+  const estNormalizada = (estipulacion || '').trim().toLowerCase();
+  return `${(evento || '').trim().toLowerCase()}::${partsOrdenados}::${estNormalizada}`;
+}
+
 function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
   const participantes = item.participantes || [];
   const tituloObj = TITULOS_SWD.find(t => t.id === item.tituloId);
@@ -554,7 +560,7 @@ export default function App() {
         {vista === 'ranking' && <VistaRanking luchas={luchas} luchadores={luchadores} />}
         {vista === 'cartelera' && <VistaCartelera cartelera={cartelera} luchadores={luchadores} shows={shows} />}
         {vista === 'resultados' && <VistaResultados luchas={luchas} shows={shows} />}
-        {vista === 'reportar' && <VistaReportar luchadores={luchadores} campeones={campeones} cartelera={cartelera} shows={shows} setVista={setVista} setLuchaReciente={setLuchaReciente} />}
+        {vista === 'reportar' && <VistaReportar luchadores={luchadores} campeones={campeones} cartelera={cartelera} luchas={luchas} shows={shows} setVista={setVista} setLuchaReciente={setLuchaReciente} />}
         {vista === 'tarjeta' && <TarjetaLucha lucha={luchaReciente} setVista={setVista} />}
         {vista === 'admin' && <VistaAdmin luchas={luchas} luchadores={luchadores} campeones={campeones} cartelera={cartelera} shows={shows} />}
       </main>
@@ -627,7 +633,7 @@ function VistaCampeones({ campeones, luchadores }) {
   );
 }
 
-// 1B. VISTA CARTELERA (HTML2CANVAS ORIGINAL + COMPARTIR TODOS LOS MATCHES)
+// 1B. VISTA CARTELERA
 function VistaCartelera({ cartelera, luchadores, shows }) {
   const singleMatchRefs = useRef({});
   const [compartiendoTodos, setCompartiendoTodos] = useState(false);
@@ -1131,8 +1137,8 @@ function VistaResultados({ luchas, shows }) {
   );
 }
 
-// 4. VISTA REPORTAR LUCHA
-function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setLuchaReciente }) {
+// 4. VISTA REPORTAR LUCHA (SOLO MUESTRA LUCHAS PENDIENTES POR REPORTAR)
+function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVista, setLuchaReciente }) {
   const showsHabilitados = shows.filter(s => s.reportesHabilitados !== false);
 
   const [divisionSel, setDivisionSel] = useState('Masculino');
@@ -1143,7 +1149,19 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
 
   const showDestino = showsHabilitados[0] || shows[0] || null;
 
-  const luchasDisponiblesDivision = React.useMemo(() => {
+  const firmasYaReportadas = React.useMemo(() => {
+    const setFirmas = new Set();
+    luchas.forEach(m => {
+      const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
+      const perdedoresNombres = (m.perdedores || []).map(p => p.nombre);
+      const todos = [...ganadores, ...perdedoresNombres].filter(Boolean);
+      const est = m.estipulacion || 'Normal Match';
+      setFirmas.add(claveFirmaLucha(m.evento || showDestino?.nombre || '', todos, est));
+    });
+    return setFirmas;
+  }, [luchas, showDestino]);
+
+  const luchasPendientesDivision = React.useMemo(() => {
     const base = showDestino
       ? cartelera.filter(item => item.evento === showDestino.nombre)
       : cartelera;
@@ -1151,23 +1169,31 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
 
     return fuente
       .filter(item => detectarDivisionDeLucha(item, luchadores) === divisionSel)
+      .filter(item => {
+        const firma = claveFirmaLucha(
+          item.evento || showDestino?.nombre || '',
+          item.participantes || [],
+          item.estipulacion || 'Normal Match'
+        );
+        return !firmasYaReportadas.has(firma);
+      })
       .sort((a, b) => new Date(a.creado || 0) - new Date(b.creado || 0));
-  }, [cartelera, showDestino, divisionSel, luchadores]);
+  }, [cartelera, showDestino, divisionSel, luchadores, firmasYaReportadas]);
 
-  const luchaElegida = luchasDisponiblesDivision.find(l => l.id === luchaIdSel) || null;
+  const luchaElegida = luchasPendientesDivision.find(l => l.id === luchaIdSel) || null;
   const participantesLucha = luchaElegida?.participantes || [];
   const esTagTeam = luchaElegida?.tipo === 'Tag Team 2vs2';
 
   useEffect(() => {
-    if (luchasDisponiblesDivision.length > 0) {
-      const sigueExistiendo = luchasDisponiblesDivision.some(l => l.id === luchaIdSel);
+    if (luchasPendientesDivision.length > 0) {
+      const sigueExistiendo = luchasPendientesDivision.some(l => l.id === luchaIdSel);
       if (!sigueExistiendo) {
-        setLuchaIdSel(luchasDisponiblesDivision[0].id);
+        setLuchaIdSel(luchasPendientesDivision[0].id);
       }
     } else {
       setLuchaIdSel('');
     }
-  }, [luchasDisponiblesDivision, luchaIdSel]);
+  }, [luchasPendientesDivision, luchaIdSel]);
 
   useEffect(() => {
     if (!luchaElegida) {
@@ -1194,7 +1220,7 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
   const guardarLucha = async (e) => {
     e.preventDefault();
     if (!showDestino) return alert('No hay un show habilitado para reportar resultados.');
-    if (!luchaElegida) return alert('Selecciona una lucha programada de la lista.');
+    if (!luchaElegida) return alert('No hay luchas pendientes por reportar.');
     if (!ganadorUnico) return alert('Selecciona al luchador ganador.');
 
     const listaGanadores = esTagTeam
@@ -1292,7 +1318,7 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
 
         <div>
           <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">
-            2. Lucha a reportar
+            2. Lucha pendiente por reportar
           </label>
           <select
             value={luchaIdSel}
@@ -1300,10 +1326,10 @@ function VistaReportar({ luchadores, campeones, cartelera, shows, setVista, setL
             className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white outline-none focus:border-red-500"
             required
           >
-            {luchasDisponiblesDivision.length === 0 ? (
-              <option value="">No hay luchas programadas en esta división</option>
+            {luchasPendientesDivision.length === 0 ? (
+              <option value="">No hay luchas pendientes en esta división</option>
             ) : (
-              luchasDisponiblesDivision.map(item => (
+              luchasPendientesDivision.map(item => (
                 <option key={item.id} value={item.id}>
                   {(item.participantes || []).join(' vs ')} ({item.estipulacion || 'Normal Match'})
                 </option>
