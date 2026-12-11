@@ -408,6 +408,344 @@ function claveFirmaLucha(evento = '', participantes = [], estipulacion = '') {
   return `${(evento || '').trim().toLowerCase()}::${partsOrdenados}::${estNormalizada}`;
 }
 
+// =========================================================================
+// MOTOR DE GENERACIÓN Y AVANCE DE TORNEOS RELÁMPAGO (ÚNICA Y DOBLE ELIM.)
+// =========================================================================
+function mezclarAleatoriamente(lista = []) {
+  const copia = [...lista];
+  for (let i = copia.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copia[i], copia[j]] = [copia[j], copia[i]];
+  }
+  return copia;
+}
+
+function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 'unica' }) {
+  const mezclados = mezclarAleatoriamente(participantesNombres);
+  const N = mezclados.length;
+  let pot = 2;
+  while (pot < N) pot *= 2;
+
+  const numByes = pot - N;
+  const byes = mezclados.slice(0, numByes);
+  const enPreliminar = mezclados.slice(numByes);
+
+  const letrasBye = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H'];
+  const letrasPrelim = ['C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L'];
+
+  const slotsBye = byes.map((nombre, idx) => ({
+    codigo: `${letrasBye[idx] || `B${idx + 1}`}1`,
+    nombre
+  }));
+
+  const matches = [];
+  let wCounter = 1;
+
+  // 1. Ronda 1 (Preliminar) de Winners
+  const prelimMatches = [];
+  for (let i = 0; i < enPreliminar.length; i += 2) {
+    const idxPar = i / 2;
+    const letra = letrasPrelim[idxPar] || `P${idxPar + 1}`;
+    const mId = `W${wCounter++}`;
+    const mObj = {
+      id: mId,
+      bracket: 'winners',
+      rondaNum: 1,
+      rondaNombre: numByes > 0 ? 'Ronda 1 (Preliminar)' : 'Ronda 1',
+      codigoA: `${letra}1`,
+      codigoB: `${letra}2`,
+      p1: enPreliminar[i],
+      p2: enPreliminar[i + 1],
+      source1: null,
+      source2: null,
+      winner: null,
+      loser: null,
+      estipulacion: 'Normal Match'
+    };
+    prelimMatches.push(mObj);
+    matches.push(mObj);
+  }
+
+  // Combinar BYEs + Ganadores de Preliminar para armar la ronda completa de potencia de 2
+  const entradasRondaPrincipal = [
+    ...slotsBye.map(b => ({ nombre: b.nombre, codigo: b.codigo, source: null })),
+    ...prelimMatches.map(pm => ({ nombre: null, codigo: `Ganador ${pm.id}`, source: `W:${pm.id}` }))
+  ];
+
+  // Emparejar extremos para equilibrar los BYE (ej: A1 vs Ganador W1, B1 vs Ganador W2)
+  const ordenadosRondaPrincipal = [];
+  let izq = 0;
+  let der = entradasRondaPrincipal.length - 1;
+  while (izq < der) {
+    ordenadosRondaPrincipal.push(entradasRondaPrincipal[izq]);
+    ordenadosRondaPrincipal.push(entradasRondaPrincipal[der]);
+    izq++;
+    der--;
+  }
+
+  let rondaActualEntradas = ordenadosRondaPrincipal;
+  let rondaWinnersIdx = numByes > 0 ? 2 : 1;
+
+  const obtenerNombreRondaWinners = (cantJugadoresRonda) => {
+    if (cantJugadoresRonda === 2) return tipoEliminacion === 'doble' ? 'Final de Winners' : 'Gran Final';
+    if (cantJugadoresRonda === 4) return tipoEliminacion === 'doble' ? 'Semifinales de Winners' : 'Semifinales';
+    if (cantJugadoresRonda === 8) return tipoEliminacion === 'doble' ? 'Cuartos de Winners' : 'Cuartos de Final';
+    return `Ronda ${rondaWinnersIdx} de Winners`;
+  };
+
+  const todosMatchesWinnersPorRonda = [];
+  if (prelimMatches.length > 0) {
+    todosMatchesWinnersPorRonda.push(prelimMatches);
+  }
+
+  while (rondaActualEntradas.length >= 2) {
+    const rNombre = obtenerNombreRondaWinners(rondaActualEntradas.length);
+    const matchesEstaRonda = [];
+    const siguientesEntradas = [];
+
+    for (let i = 0; i < rondaActualEntradas.length; i += 2) {
+      const e1 = rondaActualEntradas[i];
+      const e2 = rondaActualEntradas[i + 1];
+      const mId = `W${wCounter++}`;
+      const mObj = {
+        id: mId,
+        bracket: 'winners',
+        rondaNum: rondaWinnersIdx,
+        rondaNombre: rNombre,
+        codigoA: e1.codigo,
+        codigoB: e2.codigo,
+        p1: e1.nombre || null,
+        p2: e2.nombre || null,
+        source1: e1.source || null,
+        source2: e2.source || null,
+        winner: null,
+        loser: null,
+        estipulacion: 'Normal Match'
+      };
+      matchesEstaRonda.push(mObj);
+      matches.push(mObj);
+      siguientesEntradas.push({
+        nombre: null,
+        codigo: `Ganador ${mId}`,
+        source: `W:${mId}`
+      });
+    }
+
+    todosMatchesWinnersPorRonda.push(matchesEstaRonda);
+    rondaActualEntradas = siguientesEntradas;
+    rondaWinnersIdx++;
+  }
+
+  const ultimoWinnersMatch = matches[matches.length - 1];
+
+  // Si es Eliminación Doble, construir el Losers Bracket + Gran Final (1W vs 1L)
+  if (tipoEliminacion === 'doble') {
+    const todosMatchesWinners = matches.filter(m => m.bracket === 'winners');
+    let lCounter = 1;
+    let lRondaNum = 1;
+
+    // Cola secuencial de fuentes de perdedores desde W1 hasta la Final de Winners
+    let poolLosers = [];
+
+    todosMatchesWinnersPorRonda.forEach((grupoW, idxGrupo) => {
+      // Incorporar los perdedores de esta ronda de Winners
+      const nuevosCaidos = grupoW.map(wm => ({
+        codigo: `Perdedor ${wm.id}`,
+        source: `L:${wm.id}`
+      }));
+
+      if (idxGrupo === 0) {
+        poolLosers = [...nuevosCaidos];
+      } else {
+        // Primero reducir el pool actual si tiene más de 1 y luego cruzar contra los nuevos caídos
+        while (poolLosers.length > nuevosCaidos.length && poolLosers.length >= 2) {
+          const a = poolLosers.shift();
+          const b = poolLosers.shift();
+          const lId = `L${lCounter++}`;
+          const lMatch = {
+            id: lId,
+            bracket: 'losers',
+            rondaNum: lRondaNum,
+            rondaNombre: `Losers Ronda ${lRondaNum}`,
+            codigoA: a.codigo,
+            codigoB: b.codigo,
+            p1: null,
+            p2: null,
+            source1: a.source,
+            source2: b.source,
+            winner: null,
+            loser: null,
+            estipulacion: 'Normal Match'
+          };
+          matches.push(lMatch);
+          poolLosers.push({ codigo: `Ganador ${lId}`, source: `W:${lId}` });
+          lRondaNum++;
+        }
+
+        // Cruzar sobrevivientes de Losers contra los recién caídos de Winners
+        const combinados = [];
+        const maxLen = Math.max(poolLosers.length, nuevosCaidos.length);
+        for (let k = 0; k < maxLen; k++) {
+          if (poolLosers[k]) combinados.push(poolLosers[k]);
+          if (nuevosCaidos[k]) combinados.push(nuevosCaidos[k]);
+        }
+
+        const siguientesLosers = [];
+        while (combinados.length >= 2) {
+          const e1 = combinados.shift();
+          const e2 = combinados.shift();
+          const esFinalLosers = idxGrupo === todosMatchesWinnersPorRonda.length - 1 && combinados.length === 0;
+          const lId = `L${lCounter++}`;
+          const lMatch = {
+            id: lId,
+            bracket: 'losers',
+            rondaNum: lRondaNum,
+            rondaNombre: esFinalLosers ? 'Final de Losers' : `Losers Ronda ${lRondaNum}`,
+            codigoA: e1.codigo,
+            codigoB: e2.codigo,
+            p1: null,
+            p2: null,
+            source1: e1.source,
+            source2: e2.source,
+            winner: null,
+            loser: null,
+            estipulacion: 'Normal Match'
+          };
+          matches.push(lMatch);
+          siguientesLosers.push({ codigo: `Ganador ${lId}`, source: `W:${lId}` });
+        }
+        if (combinados.length === 1) {
+          siguientesLosers.push(combinados[0]);
+        }
+        poolLosers = siguientesLosers;
+        lRondaNum++;
+      }
+
+      // Reducir si quedaron pares en la primera ronda de Losers
+      if (idxGrupo === 0 && poolLosers.length >= 2) {
+        const siguientesL1 = [];
+        while (poolLosers.length >= 2) {
+          const e1 = poolLosers.shift();
+          const e2 = poolLosers.shift();
+          const lId = `L${lCounter++}`;
+          const lMatch = {
+            id: lId,
+            bracket: 'losers',
+            rondaNum: lRondaNum,
+            rondaNombre: `Losers Ronda ${lRondaNum}`,
+            codigoA: e1.codigo,
+            codigoB: e2.codigo,
+            p1: null,
+            p2: null,
+            source1: e1.source,
+            source2: e2.source,
+            winner: null,
+            loser: null,
+            estipulacion: 'Normal Match'
+          };
+          matches.push(lMatch);
+          siguientesL1.push({ codigo: `Ganador ${lId}`, source: `W:${lId}` });
+        }
+        if (poolLosers.length === 1) {
+          siguientesL1.push(poolLosers[0]);
+        }
+        poolLosers = siguientesL1;
+        lRondaNum++;
+      }
+    });
+
+    while (poolLosers.length >= 2) {
+      const e1 = poolLosers.shift();
+      const e2 = poolLosers.shift();
+      const esFinalLosers = poolLosers.length === 0;
+      const lId = `L${lCounter++}`;
+      const lMatch = {
+        id: lId,
+        bracket: 'losers',
+        rondaNum: lRondaNum,
+        rondaNombre: esFinalLosers ? 'Final de Losers' : `Losers Ronda ${lRondaNum}`,
+        codigoA: e1.codigo,
+        codigoB: e2.codigo,
+        p1: null,
+        p2: null,
+        source1: e1.source,
+        source2: e2.source,
+        winner: null,
+        loser: null,
+        estipulacion: 'Normal Match'
+      };
+      matches.push(lMatch);
+      poolLosers.push({ codigo: `Ganador ${lId}`, source: `W:${lId}` });
+      lRondaNum++;
+    }
+
+    const finalLosers = poolLosers[0] || { codigo: '1L', source: null };
+
+    // Gran Final (1W vs 1L)
+    matches.push({
+      id: 'GF',
+      bracket: 'grand_final',
+      rondaNum: 99,
+      rondaNombre: 'Gran Final',
+      codigoA: '1W (Campeón Winners)',
+      codigoB: '1L (Campeón Losers)',
+      p1: null,
+      p2: null,
+      source1: `W:${ultimoWinnersMatch.id}`,
+      source2: finalLosers.source,
+      winner: null,
+      loser: null,
+      estipulacion: 'Normal Match'
+    });
+  }
+
+  return {
+    slotsBye,
+    matches,
+    campeonTorneo: null
+  };
+}
+
+function propagarResultadosTorneo(torneoData, matchIdReportado, ganadorNombre, perdedorNombre) {
+  if (!torneoData || !Array.isArray(torneoData.matches)) return torneoData;
+
+  const matchesActualizados = torneoData.matches.map(m =>
+    m.id === matchIdReportado
+      ? { ...m, winner: ganadorNombre, loser: perdedorNombre }
+      : { ...m }
+  );
+
+  // Resolver referencias en cadena (W:<id> o L:<id>)
+  const mapaMatches = new Map(matchesActualizados.map(m => [m.id, m]));
+  const resolverFuente = (sourceStr) => {
+    if (!sourceStr) return null;
+    const [tipo, refId] = sourceStr.split(':');
+    const refMatch = mapaMatches.get(refId);
+    if (!refMatch) return null;
+    return tipo === 'W' ? (refMatch.winner || null) : (refMatch.loser || null);
+  };
+
+  matchesActualizados.forEach(m => {
+    if (m.source1) {
+      const resuelto1 = resolverFuente(m.source1);
+      if (resuelto1) m.p1 = resuelto1;
+    }
+    if (m.source2) {
+      const resuelto2 = resolverFuente(m.source2);
+      if (resuelto2) m.p2 = resuelto2;
+    }
+  });
+
+  const ultimoMatch = matchesActualizados[matchesActualizados.length - 1];
+  const campeonTorneo = ultimoMatch?.winner || null;
+
+  return {
+    ...torneoData,
+    matches: matchesActualizados,
+    campeonTorneo
+  };
+}
+
 function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
   const participantes = item.participantes || [];
   const tituloObj = TITULOS_SWD.find(t => t.id === item.tituloId);
@@ -423,7 +761,7 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
         <div className="flex items-center gap-2.5 min-w-0">
           <LogoLigaSWD className="h-7 w-auto flex-shrink-0" />
           <span className="text-xs font-black text-red-400 uppercase tracking-wider leading-snug truncate">
-            {item.evento || 'SWD Show'}
+            {item.etiquetaTorneo ? `${item.etiquetaTorneo} • ` : ''}{item.evento || 'SWD Show'}
           </span>
         </div>
         <span className="text-[10px] font-black bg-zinc-800 text-zinc-100 px-3 py-1 rounded-full uppercase tracking-wider flex-shrink-0">
@@ -493,6 +831,262 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
               </div>
             );
           })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+// COMPONENTE VISUAL DE BRACKETS PARA TORNEO RELÁMPAGO EN CARTELERA
+function VistaBracketsTorneo({ showObj, buscarManager }) {
+  const torneo = showObj?.torneo;
+  const esDoble = torneo?.tipoEliminacion === 'doble';
+  const [tabBracket, setTabBracket] = useState('winners');
+
+  if (!torneo) return null;
+
+  const tituloObj = showObj.esTitular ? TITULOS_SWD.find(t => t.id === showObj.tituloId) : null;
+  const matches = torneo.matches || [];
+  const slotsBye = torneo.slotsBye || [];
+
+  const matchesWinners = matches.filter(m => m.bracket === 'winners');
+  const matchesLosers = matches.filter(m => m.bracket === 'losers');
+  const matchGranFinal = matches.find(m => m.bracket === 'grand_final');
+  const ultimoWinners = matchesWinners[matchesWinners.length - 1];
+
+  const agruparPorRonda = (lista) => {
+    const mapa = new Map();
+    lista.forEach(m => {
+      const key = `${m.rondaNum}-${m.rondaNombre}`;
+      if (!mapa.has(key)) mapa.set(key, { rondaNum: m.rondaNum, rondaNombre: m.rondaNombre, items: [] });
+      mapa.get(key).items.push(m);
+    });
+    return Array.from(mapa.values()).sort((a, b) => a.rondaNum - b.rondaNum);
+  };
+
+  const rondasWinners = agruparPorRonda(matchesWinners);
+  const rondasLosers = agruparPorRonda(matchesLosers);
+
+  const renderTarjetaLlave = (m) => {
+    const listoParaJugar = Boolean(m.p1 && m.p2 && !m.winner);
+    const finalizado = Boolean(m.winner);
+
+    return (
+      <div
+        key={m.id}
+        className={`rounded-2xl border p-3 text-left transition-all ${
+          finalizado
+            ? 'bg-zinc-950/90 border-emerald-600/40'
+            : listoParaJugar
+            ? 'bg-zinc-900 border-red-500/60 shadow-lg shadow-red-950/20'
+            : 'bg-zinc-950/60 border-zinc-800/80'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-2 mb-2 pb-1.5 border-b border-zinc-800/80">
+          <span className="text-[10px] font-black uppercase tracking-wider text-red-400">
+            MATCH {m.id}
+          </span>
+          <span
+            className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase ${
+              finalizado
+                ? 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/30'
+                : listoParaJugar
+                ? 'bg-red-600/20 text-red-300 border border-red-500/30'
+                : 'bg-zinc-800 text-zinc-400'
+            }`}
+          >
+            {finalizado ? 'Finalizado' : listoParaJugar ? 'Por jugar' : 'Esperando rival'}
+          </span>
+        </div>
+
+        <div className="space-y-1.5">
+          {[
+            { nombre: m.p1, codigo: m.codigoA },
+            { nombre: m.p2, codigo: m.codigoB }
+          ].map((slot, sIdx) => {
+            const esGanadorSlot = finalizado && slot.nombre && m.winner === slot.nombre;
+            const esPerdedorSlot = finalizado && slot.nombre && m.loser === slot.nombre;
+
+            return (
+              <div
+                key={sIdx}
+                className={`flex items-center justify-between gap-2 px-2.5 py-2 rounded-xl border ${
+                  esGanadorSlot
+                    ? 'bg-emerald-950/40 border-emerald-500/50'
+                    : esPerdedorSlot
+                    ? 'bg-zinc-950/50 border-zinc-800/60 opacity-65'
+                    : 'bg-zinc-950 border-zinc-800'
+                }`}
+              >
+                <div className="flex items-center gap-2 min-w-0">
+                  {slot.nombre ? (
+                    <RenderLuchador nombre={slot.nombre} className="w-8 h-8 flex-shrink-0" />
+                  ) : (
+                    <div className="w-8 h-8 rounded-xl bg-zinc-900 border border-zinc-800 flex items-center justify-center text-xs font-black text-zinc-500 flex-shrink-0">
+                      ?
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className={`text-xs font-black truncate ${slot.nombre ? 'text-white' : 'text-zinc-400 italic'}`}>
+                      {slot.nombre || slot.codigo}
+                    </div>
+                    <div className="text-[10px] text-zinc-400 truncate">
+                      {slot.nombre ? `Jugador: ${buscarManager(slot.nombre)}` : slot.codigo}
+                    </div>
+                  </div>
+                </div>
+                {esGanadorSlot && <span className="text-xs font-black text-emerald-400 flex-shrink-0">🏆</span>}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-5">
+      {/* Banner superior del Torneo */}
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <span className="bg-red-600/20 text-red-300 border border-red-500/40 text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full">
+          ⚡ Torneo Relámpago • {esDoble ? 'Doble Eliminación (Winners + Losers)' : 'Eliminación Única'} ({(torneo.participantes || []).length} Participantes)
+        </span>
+      </div>
+
+      {showObj.esTitular && tituloObj && (
+        <div className="bg-gradient-to-r from-amber-950/60 via-zinc-950 to-amber-950/60 border border-amber-500/40 rounded-2xl p-3.5 flex flex-wrap items-center justify-center gap-3 shadow-lg">
+          <CinturonCampeonato tituloId={tituloObj.id} className="w-20 h-12 flex-shrink-0" />
+          <div className="text-center sm:text-left">
+            <div className="text-[10px] font-black uppercase tracking-widest text-amber-400">
+              🏆 Campeonato en Disputa
+            </div>
+            <div className="text-sm font-black text-white uppercase">
+              {tituloObj.nombre}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {torneo.campeonTorneo && (
+        <div className="bg-emerald-950/40 border-2 border-emerald-500/60 rounded-2xl p-4 text-center space-y-2">
+          <div className="text-xs font-black uppercase tracking-widest text-emerald-400">
+            👑 Campeón del Torneo Relámpago
+          </div>
+          <div className="flex items-center justify-center gap-3">
+            <RenderLuchador nombre={torneo.campeonTorneo} className="w-14 h-14" />
+            <div className="text-left">
+              <div className="text-lg font-black text-white">{torneo.campeonTorneo}</div>
+              <div className="text-xs font-semibold text-zinc-300">
+                Jugador: {buscarManager(torneo.campeonTorneo)}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Pestañas Winners / Losers si es Eliminación Doble */}
+      {esDoble && (
+        <div className="grid grid-cols-2 gap-2 bg-zinc-950 p-1.5 rounded-2xl border border-zinc-800">
+          <button
+            type="button"
+            onClick={() => setTabBracket('winners')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+              tabBracket === 'winners'
+                ? 'bg-red-600 text-white shadow-lg shadow-red-600/30'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            🏆 Winners Bracket
+          </button>
+          <button
+            type="button"
+            onClick={() => setTabBracket('losers')}
+            className={`py-2.5 px-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+              tabBracket === 'losers'
+                ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30'
+                : 'text-zinc-400 hover:text-white'
+            }`}
+          >
+            🔄 Losers Bracket
+          </button>
+        </div>
+      )}
+
+      {/* Vista Winners Bracket (o cuadro completo en eliminación única) */}
+      {(!esDoble || tabBracket === 'winners') && (
+        <div className="space-y-4">
+          {slotsBye.length > 0 && (
+            <div className="bg-amber-950/20 border border-amber-500/30 rounded-2xl p-3.5 space-y-2.5">
+              <div className="text-[10px] font-black uppercase tracking-wider text-amber-300 text-left">
+                🎟️ Pases Directos por Sorteo (BYE • Avanzan directo a Ronda 2)
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2">
+                {slotsBye.map((b, idx) => (
+                  <div key={idx} className="flex items-center gap-2.5 bg-zinc-950/90 border border-amber-500/20 px-3 py-2 rounded-xl text-left">
+                    <RenderLuchador nombre={b.nombre} className="w-9 h-9 flex-shrink-0" />
+                    <div className="min-w-0">
+                      <div className="text-[10px] font-black text-amber-400">{b.codigo} • BYE</div>
+                      <div className="text-xs font-black text-white truncate">{b.nombre}</div>
+                      <div className="text-[10px] text-zinc-400 truncate">Jugador: {buscarManager(b.nombre)}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
+            {rondasWinners.map(ronda => (
+              <div key={ronda.rondaNombre} className="bg-zinc-950/70 border border-zinc-800 rounded-2xl p-3.5 space-y-3">
+                <div className="text-xs font-black uppercase tracking-wider text-zinc-200 border-b border-zinc-800 pb-2 text-left">
+                  {ronda.rondaNombre}
+                </div>
+                <div className="space-y-2.5">
+                  {ronda.items.map(renderTarjetaLlave)}
+                </div>
+              </div>
+            ))}
+
+            {esDoble && matchGranFinal && (
+              <div className="bg-gradient-to-b from-amber-950/30 to-zinc-950 border-2 border-amber-500/50 rounded-2xl p-3.5 space-y-3">
+                <div className="text-xs font-black uppercase tracking-wider text-amber-300 border-b border-amber-500/30 pb-2 text-left">
+                  🏆 Gran Final (1W vs 1L)
+                </div>
+                {renderTarjetaLlave(matchGranFinal)}
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Vista Losers Bracket (solo Eliminación Doble) */}
+      {esDoble && tabBracket === 'losers' && (
+        <div className="space-y-4">
+          <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-300 text-left">
+            🔄 <strong className="text-amber-300">Segunda oportunidad:</strong> Quienes caen en el <em>Winners Bracket</em> bajan aquí. Una derrota más elimina del torneo.
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-start">
+            {rondasLosers.map(ronda => (
+              <div key={ronda.rondaNombre} className="bg-zinc-950/70 border border-zinc-800 rounded-2xl p-3.5 space-y-3">
+                <div className="text-xs font-black uppercase tracking-wider text-amber-300 border-b border-zinc-800 pb-2 text-left">
+                  {ronda.rondaNombre}
+                </div>
+                <div className="space-y-2.5">
+                  {ronda.items.map(renderTarjetaLlave)}
+                </div>
+              </div>
+            ))}
+
+            {matchGranFinal && (
+              <div className="bg-gradient-to-b from-amber-950/30 to-zinc-950 border-2 border-amber-500/50 rounded-2xl p-3.5 space-y-3">
+                <div className="text-xs font-black uppercase tracking-wider text-amber-300 border-b border-amber-500/30 pb-2 text-left">
+                  🏆 Gran Final ({ultimoWinners?.winner || '1W'} vs 1L)
+                </div>
+                {renderTarjetaLlave(matchGranFinal)}
+              </div>
+            )}
+          </div>
         </div>
       )}
     </div>
@@ -644,11 +1238,40 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
     shows[0] ||
     null;
 
+  const esTorneoRelampago = showActivo?.tipoEvento === 'torneo_relampago' && Boolean(showActivo?.torneo);
+
+  // Si es torneo relámpago, construimos los combates activos (con ambos rivales ya definidos)
+  const luchasTorneoActivas = React.useMemo(() => {
+    if (!esTorneoRelampago) return [];
+    const matches = showActivo.torneo.matches || [];
+    const ultimoId = matches[matches.length - 1]?.id;
+
+    return matches
+      .filter(m => m.p1 && m.p2)
+      .map(m => {
+        const esFinalTorneo = m.id === ultimoId;
+        return {
+          id: `torneo-${showActivo.id}-${m.id}`,
+          torneoMatchId: m.id,
+          etiquetaTorneo: `MATCH ${m.id} • ${m.rondaNombre}`,
+          evento: showActivo.nombre,
+          tipo: '1 vs 1',
+          estipulacion: m.estipulacion || 'Normal Match',
+          esTitular: Boolean(showActivo.esTitular && esFinalTorneo),
+          tituloId: showActivo.esTitular && esFinalTorneo ? showActivo.tituloId : null,
+          participantes: [m.p1, m.p2],
+          winner: m.winner || null
+        };
+      });
+  }, [esTorneoRelampago, showActivo]);
+
   const carteleraFiltrada = showActivo
     ? cartelera.filter(item => item.evento === showActivo.nombre)
     : cartelera;
 
-  const listaBase = carteleraFiltrada.length > 0 ? carteleraFiltrada : cartelera;
+  const listaBase = esTorneoRelampago
+    ? luchasTorneoActivas
+    : (carteleraFiltrada.length > 0 ? carteleraFiltrada : cartelera);
 
   const luchasMasculinas = ordenarLuchasConMultiplesAlFinal(
     listaBase.filter(item => detectarDivisionDeLucha(item, luchadores) === 'Masculino'),
@@ -660,7 +1283,7 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
     luchadores
   );
 
-  const listaCartelera = [...luchasMasculinas, ...luchasFemeninas];
+  const listaCartelera = esTorneoRelampago ? luchasTorneoActivas : [...luchasMasculinas, ...luchasFemeninas];
   const tituloShowMostrar = showActivo?.nombre || listaCartelera[0]?.evento || 'SWD Show';
 
   const buscarManager = (nombreLuchador) =>
@@ -815,7 +1438,22 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
           </span>
         </div>
 
-        {listaCartelera.length === 0 ? (
+        {esTorneoRelampago ? (
+          <div className="space-y-6">
+            <VistaBracketsTorneo showObj={showActivo} buscarManager={buscarManager} />
+
+            {luchasTorneoActivas.length > 0 && (
+              <div className="pt-4 border-t border-zinc-800">
+                {renderBloqueCarteleraWeb(
+                  'Combates Activos del Torneo',
+                  'bg-red-600/20 text-red-400 border border-red-500/30',
+                  luchasTorneoActivas,
+                  0
+                )}
+              </div>
+            )}
+          </div>
+        ) : listaCartelera.length === 0 ? (
           <div className="py-10 text-center text-zinc-400 text-sm">
             Aún no hay luchas programadas en la cartelera. Los admins pueden agregarlas desde la pestaña <span className="text-white font-bold">⚙️ Admin</span>.
           </div>
@@ -1137,7 +1775,7 @@ function VistaResultados({ luchas, shows }) {
   );
 }
 
-// 4. VISTA REPORTAR LUCHA (SOLO MUESTRA LUCHAS PENDIENTES POR REPORTAR)
+// 4. VISTA REPORTAR LUCHA (SOPORTA SHOW REGULAR Y TORNEOS RELÁMPAGO CON AVANCE AUTOMÁTICO)
 function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVista, setLuchaReciente }) {
   const showsHabilitados = shows.filter(s => s.reportesHabilitados !== false);
 
@@ -1148,6 +1786,7 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
   const [linkLucha, setLinkLucha] = useState('');
 
   const showDestino = showsHabilitados[0] || shows[0] || null;
+  const esTorneoRelampago = showDestino?.tipoEvento === 'torneo_relampago' && Boolean(showDestino?.torneo);
 
   const firmasYaReportadas = React.useMemo(() => {
     const setFirmas = new Set();
@@ -1162,6 +1801,28 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
   }, [luchas, showDestino]);
 
   const luchasPendientesDivision = React.useMemo(() => {
+    if (esTorneoRelampago) {
+      const matchesTorneo = showDestino.torneo.matches || [];
+      const ultimoId = matchesTorneo[matchesTorneo.length - 1]?.id;
+
+      return matchesTorneo
+        .filter(m => m.p1 && m.p2 && !m.winner)
+        .map(m => {
+          const esFinalTorneo = m.id === ultimoId;
+          return {
+            id: `torneo-match-${m.id}`,
+            torneoMatchId: m.id,
+            etiquetaTorneo: `MATCH ${m.id} (${m.rondaNombre})`,
+            evento: showDestino.nombre,
+            tipo: '1 vs 1',
+            estipulacion: m.estipulacion || 'Normal Match',
+            esTitular: Boolean(showDestino.esTitular && esFinalTorneo),
+            tituloId: showDestino.esTitular && esFinalTorneo ? showDestino.tituloId : null,
+            participantes: [m.p1, m.p2]
+          };
+        });
+    }
+
     const base = showDestino
       ? cartelera.filter(item => item.evento === showDestino.nombre)
       : cartelera;
@@ -1178,7 +1839,7 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
         return !firmasYaReportadas.has(firma);
       })
       .sort((a, b) => new Date(a.creado || 0) - new Date(b.creado || 0));
-  }, [cartelera, showDestino, divisionSel, luchadores, firmasYaReportadas]);
+  }, [esTorneoRelampago, showDestino, cartelera, divisionSel, luchadores, firmasYaReportadas]);
 
   const luchaElegida = luchasPendientesDivision.find(l => l.id === luchaIdSel) || null;
   const participantesLucha = luchaElegida?.participantes || [];
@@ -1247,7 +1908,7 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
       evento: luchaElegida.evento || showDestino.nombre,
       tipo: luchaElegida.tipo || '1 vs 1',
       estipulacion: luchaElegida.estipulacion || 'Normal Match',
-      division: divisionSel,
+      division: detectarDivisionDeLucha(luchaElegida, luchadores),
       esTitular: esTitularLucha,
       tituloId: tituloLuchaId,
       linkLucha: linkLucha.trim(),
@@ -1261,6 +1922,22 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
 
     await addDoc(collection(db, 'luchas'), nuevaLucha);
 
+    // Si es Torneo Relámpago, propagar resultado en los brackets del show
+    if (esTorneoRelampago && luchaElegida.torneoMatchId) {
+      const perdedorUnico = listaPerdedores[0]?.nombre || '';
+      const torneoActualizado = propagarResultadosTorneo(
+        showDestino.torneo,
+        luchaElegida.torneoMatchId,
+        listaGanadores[0],
+        perdedorUnico
+      );
+
+      await updateDoc(doc(db, 'shows', showDestino.id), {
+        torneo: torneoActualizado
+      });
+    }
+
+    // Si es lucha titular (o Gran Final de torneo con título), coronar/actualizar campeón
     if (esTitularLucha && tituloLuchaId) {
       const actual = campeones[tituloLuchaId];
       const campeonPrincipal = listaGanadores.join(' y ');
@@ -1298,27 +1975,31 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
     <div className="max-w-xl mx-auto bg-zinc-900 rounded-2xl border border-zinc-800 p-6 shadow-2xl">
       <h2 className="text-xl font-black uppercase text-center mb-1">📝 Reportar Resultado</h2>
       {showDestino && (
-        <p className="text-xs text-red-400 font-bold uppercase text-center mb-6">{showDestino.nombre}</p>
+        <p className="text-xs text-red-400 font-bold uppercase text-center mb-6">
+          {showDestino.nombre} {esTorneoRelampago ? '• Torneo Relámpago' : ''}
+        </p>
       )}
 
       <form onSubmit={guardarLucha} className="space-y-5">
-        <div>
-          <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">
-            1. División
-          </label>
-          <select
-            value={divisionSel}
-            onChange={e => setDivisionSel(e.target.value)}
-            className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white outline-none focus:border-red-500"
-          >
-            <option value="Masculino">Masculina</option>
-            <option value="Femenino">Femenina</option>
-          </select>
-        </div>
+        {!esTorneoRelampago && (
+          <div>
+            <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">
+              1. División
+            </label>
+            <select
+              value={divisionSel}
+              onChange={e => setDivisionSel(e.target.value)}
+              className="w-full p-3 bg-zinc-950 border border-zinc-800 rounded-xl text-sm font-bold text-white outline-none focus:border-red-500"
+            >
+              <option value="Masculino">Masculina</option>
+              <option value="Femenino">Femenina</option>
+            </select>
+          </div>
+        )}
 
         <div>
           <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">
-            2. Lucha pendiente por reportar
+            {esTorneoRelampago ? '1. Llave activa del torneo pendiente por reportar' : '2. Lucha pendiente por reportar'}
           </label>
           <select
             value={luchaIdSel}
@@ -1327,10 +2008,15 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
             required
           >
             {luchasPendientesDivision.length === 0 ? (
-              <option value="">No hay luchas pendientes en esta división</option>
+              <option value="">
+                {esTorneoRelampago
+                  ? 'No hay llaves listas por reportar en este momento'
+                  : 'No hay luchas pendientes en esta división'}
+              </option>
             ) : (
               luchasPendientesDivision.map(item => (
                 <option key={item.id} value={item.id}>
+                  {item.etiquetaTorneo ? `${item.etiquetaTorneo}: ` : ''}
                   {(item.participantes || []).join(' vs ')} ({item.estipulacion || 'Normal Match'})
                 </option>
               ))
@@ -1341,7 +2027,7 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
         {luchaElegida && (
           <div>
             <label className="block text-[10px] font-bold text-emerald-400 uppercase mb-1">
-              3. Luchador ganador
+              {esTorneoRelampago ? '2. Luchador ganador' : '3. Luchador ganador'}
             </label>
             {esTagTeam ? (
               <div className="p-3 bg-emerald-950/30 border border-emerald-800/50 rounded-xl text-xs font-bold text-emerald-300">
@@ -1365,7 +2051,7 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
         {luchaElegida && participantesLucha.length > 0 && (
           <div className="bg-zinc-950/80 border border-zinc-800 p-4 rounded-xl space-y-3">
             <div className="text-xs font-black text-amber-400 uppercase">
-              4. Finishers realizados por cada luchador
+              {esTorneoRelampago ? '3. Finishers realizados por cada luchador' : '4. Finishers realizados por cada luchador'}
             </div>
             {participantesLucha.map(partNombre => {
               const esGanadorActual = esTagTeam
@@ -1404,7 +2090,7 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
 
         <div>
           <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">
-            5. Link para ver la lucha (Opcional • YouTube, Twitch, etc.)
+            {esTorneoRelampago ? '4. Link para ver la lucha (Opcional • YouTube, Twitch, etc.)' : '5. Link para ver la lucha (Opcional • YouTube, Twitch, etc.)'}
           </label>
           <input
             type="url"
@@ -1522,6 +2208,14 @@ function TarjetaLucha({ lucha, setVista }) {
 function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [pass, setPass] = useState('');
   const formCarteleraRef = useRef(null);
+
+  // 1.- Crear Show / Torneo Relámpago y control de reportes
+  const [tipoEventoNuevo, setTipoEventoNuevo] = useState('regular'); // 'regular' | 'torneo_relampago'
+  const [tipoEliminacionTorneo, setTipoEliminacionTorneo] = useState('doble'); // 'unica' | 'doble'
+  const [filtroDivisionTorneo, setFiltroDivisionTorneo] = useState('Masculino');
+  const [participantesTorneoSel, setParticipantesTorneoSel] = useState({});
+  const [torneoTieneTitulo, setTorneoTieneTitulo] = useState(false);
+  const [torneoTituloId, setTorneoTituloId] = useState('united_states');
 
   const [tematicaShow, setTematicaShow] = useState('RAW');
   const numeroConsecutivoCalc = calcularSiguienteNumeroTematica(tematicaShow, shows);
@@ -1741,6 +2435,31 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     );
   }
 
+  const luchadoresCandidatosTorneo = luchadores.filter(
+    l => l.nombre && l.nombre !== 'Ninguno' && (filtroDivisionTorneo === 'Todos' || l.division === filtroDivisionTorneo)
+  );
+
+  const participantesTorneoLista = Object.keys(participantesTorneoSel).filter(
+    nombreL => participantesTorneoSel[nombreL]
+  );
+
+  const toggleParticipanteTorneo = (nombreL) => {
+    setParticipantesTorneoSel(prev => ({
+      ...prev,
+      [nombreL]: !prev[nombreL]
+    }));
+  };
+
+  const seleccionarTodosFiltroTorneo = (estado) => {
+    setParticipantesTorneoSel(prev => {
+      const copia = { ...prev };
+      luchadoresCandidatosTorneo.forEach(l => {
+        copia[l.nombre] = estado;
+      });
+      return copia;
+    });
+  };
+
   const generarNuevaPropuesta = () => {
     setSemillaPropuesta(prev => prev + 1);
   };
@@ -1863,21 +2582,48 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
       return;
     }
 
+    if (tipoEventoNuevo === 'torneo_relampago' && participantesTorneoLista.length < 3) {
+      return alert('Selecciona al menos 3 participantes para crear un Torneo Relámpago.');
+    }
+
     setAvisoShowRepetido(false);
     const numTem = calcularSiguienteNumeroTematica(tematicaShow, shows);
-    await addDoc(collection(db, 'shows'), {
+
+    const payloadShow = {
       nombre: limpio,
       tematica: tematicaShow,
       numeroTematica: numTem,
+      tipoEvento: tipoEventoNuevo,
+      esTitular: tipoEventoNuevo === 'torneo_relampago' ? Boolean(torneoTieneTitulo) : false,
+      tituloId: tipoEventoNuevo === 'torneo_relampago' && torneoTieneTitulo ? torneoTituloId : null,
       fechaInicio: fechaInicio || null,
       fechaFin: fechaFin || null,
       reportesHabilitados: reportesActivosNuevo,
       creado: new Date().toISOString()
-    });
+    };
+
+    if (tipoEventoNuevo === 'torneo_relampago') {
+      const estructura = generarEstructuraTorneo({
+        participantesNombres: participantesTorneoLista,
+        tipoEliminacion: tipoEliminacionTorneo
+      });
+      payloadShow.torneo = {
+        tipoEliminacion: tipoEliminacionTorneo,
+        participantes: participantesTorneoLista,
+        ...estructura
+      };
+    }
+
+    await addDoc(collection(db, 'shows'), payloadShow);
     setFechaInicio('');
     setFechaFin('');
     setReportesActivosNuevo(true);
-    alert(`✅ ${limpio} creado correctamente.`);
+    setParticipantesTorneoSel({});
+    alert(
+      tipoEventoNuevo === 'torneo_relampago'
+        ? `⚡ Torneo Relámpago "${limpio}" (${tipoEliminacionTorneo === 'doble' ? 'Doble Eliminación' : 'Eliminación Única'}) creado con ${participantesTorneoLista.length} participantes.`
+        : `✅ ${limpio} creado correctamente.`
+    );
   };
 
   const iniciarEdicionShow = (showObj) => {
@@ -2300,10 +3046,36 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
 
   return (
     <div className="space-y-6">
-      {/* 1.- CREAR SHOW Y CONTROL DE REPORTES */}
+      {/* 1.- CREAR SHOW / TORNEO RELÁMPAGO Y CONTROL DE REPORTES */}
       <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800 space-y-4">
         <h2 className="text-lg font-black uppercase text-red-400">1.- Crear Show y Control de Reportes</h2>
-        <form onSubmit={crearShow} className="space-y-3">
+        <form onSubmit={crearShow} className="space-y-4">
+          {/* Selector de modalidad: Show Regular vs Torneo Relámpago */}
+          <div className="grid grid-cols-2 gap-2.5 bg-zinc-950 p-1.5 rounded-2xl border border-zinc-800">
+            <button
+              type="button"
+              onClick={() => setTipoEventoNuevo('regular')}
+              className={`py-2.5 px-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                tipoEventoNuevo === 'regular'
+                  ? 'bg-red-600 text-white shadow-lg shadow-red-600/30'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              📺 Show Regular
+            </button>
+            <button
+              type="button"
+              onClick={() => setTipoEventoNuevo('torneo_relampago')}
+              className={`py-2.5 px-3 rounded-xl text-xs font-black uppercase tracking-wider transition-all ${
+                tipoEventoNuevo === 'torneo_relampago'
+                  ? 'bg-amber-600 text-white shadow-lg shadow-amber-600/30'
+                  : 'text-zinc-400 hover:text-white'
+              }`}
+            >
+              ⚡ Torneo Relámpago
+            </button>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Temática</label>
@@ -2319,7 +3091,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             </div>
 
             <div className="sm:col-span-2">
-              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Nombre del Show (Consecutivo)</label>
+              <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">Nombre del Evento (Consecutivo)</label>
               <input
                 type="text"
                 value={nombreShow}
@@ -2367,24 +3139,192 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             </div>
           </div>
 
-          <button type="submit" className="w-full bg-red-600 hover:bg-red-700 font-black py-3 rounded-xl text-sm uppercase">
-            Crear show
+          {/* Opciones exclusivas cuando se elige "Torneo Relámpago" */}
+          {tipoEventoNuevo === 'torneo_relampago' && (
+            <div className="bg-zinc-950/90 border border-amber-500/40 rounded-2xl p-4 space-y-4 text-left">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
+                <span className="text-xs font-black uppercase tracking-wider text-amber-400">
+                  ⚡ Configuración del Torneo Relámpago
+                </span>
+                <span className="text-[11px] font-bold text-zinc-300">
+                  Seleccionados: <strong className="text-amber-300">{participantesTorneoLista.length}</strong>
+                </span>
+              </div>
+
+              {/* Formato de eliminación: Única vs Doble */}
+              <div>
+                <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1.5">
+                  Formato de eliminación
+                </label>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setTipoEliminacionTorneo('unica')}
+                    className={`p-3 rounded-xl border text-left transition-all ${
+                      tipoEliminacionTorneo === 'unica'
+                        ? 'bg-red-950/40 border-red-500 text-white'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="text-xs font-black uppercase">Eliminación Única</div>
+                    <div className="text-[10px] text-zinc-400 mt-0.5">
+                      Llave directa; una derrota elimina del torneo.
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setTipoEliminacionTorneo('doble')}
+                    className={`p-3 rounded-xl border text-left transition-all ${
+                      tipoEliminacionTorneo === 'doble'
+                        ? 'bg-amber-950/40 border-amber-500 text-white'
+                        : 'bg-zinc-900 border-zinc-800 text-zinc-400 hover:border-zinc-700'
+                    }`}
+                  >
+                    <div className="text-xs font-black uppercase">Eliminación Doble (Winners + Losers)</div>
+                    <div className="text-[10px] text-zinc-400 mt-0.5">
+                      Winners Bracket + Losers Bracket con segunda oportunidad.
+                    </div>
+                  </button>
+                </div>
+              </div>
+
+              {/* Selección de participantes del torneo */}
+              <div className="space-y-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <label className="text-[10px] font-bold text-zinc-400 uppercase">
+                    Participantes que entran al torneo (se sortearán al crear)
+                  </label>
+                  <div className="flex items-center gap-1.5">
+                    <select
+                      value={filtroDivisionTorneo}
+                      onChange={e => setFiltroDivisionTorneo(e.target.value)}
+                      className="px-2.5 py-1 bg-zinc-900 border border-zinc-700 rounded-lg text-[11px] font-bold text-white"
+                    >
+                      <option value="Masculino">Masculino</option>
+                      <option value="Femenino">Femenino</option>
+                      <option value="Todos">Todos</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => seleccionarTodosFiltroTorneo(true)}
+                      className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-200 rounded-lg text-[10px] font-bold uppercase"
+                    >
+                      Todos
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => seleccionarTodosFiltroTorneo(false)}
+                      className="px-2 py-1 bg-zinc-800 hover:bg-zinc-700 text-zinc-400 rounded-lg text-[10px] font-bold uppercase"
+                    >
+                      Limpiar
+                    </button>
+                  </div>
+                </div>
+
+                {luchadoresCandidatosTorneo.length === 0 ? (
+                  <p className="text-xs text-zinc-500 py-2">No hay luchadores inscritos en esta división.</p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-56 overflow-y-auto pr-1">
+                    {luchadoresCandidatosTorneo.map(l => {
+                      const marcado = Boolean(participantesTorneoSel[l.nombre]);
+                      return (
+                        <div
+                          key={l.id}
+                          onClick={() => toggleParticipanteTorneo(l.nombre)}
+                          className={`flex items-center gap-2.5 p-2 rounded-xl border cursor-pointer transition-colors ${
+                            marcado
+                              ? 'bg-amber-950/30 border-amber-500/60'
+                              : 'bg-zinc-900 border-zinc-800 hover:border-zinc-700'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={marcado}
+                            onChange={() => {}}
+                            onClick={e => e.stopPropagation()}
+                            className="w-4 h-4 accent-amber-500 cursor-pointer"
+                          />
+                          <RenderLuchador nombre={l.nombre} className="w-8 h-8 flex-shrink-0" />
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-white truncate">{l.nombre}</div>
+                            <div className="text-[10px] text-zinc-400 truncate">Jugador: {l.manager}</div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
+              {/* Pregunta de título en disputa */}
+              <div className="pt-2 border-t border-zinc-800 space-y-2.5">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={torneoTieneTitulo}
+                    onChange={e => setTorneoTieneTitulo(e.target.checked)}
+                    className="w-4 h-4 accent-amber-500"
+                  />
+                  <span className="text-xs font-black text-amber-300 uppercase">
+                    🏆 ¿Habrá título en disputa en este torneo?
+                  </span>
+                </label>
+
+                {torneoTieneTitulo && (
+                  <div className="flex flex-col sm:flex-row items-center gap-3 bg-zinc-900 p-3 rounded-xl border border-amber-500/30">
+                    <CinturonCampeonato tituloId={torneoTituloId} className="w-20 h-12 flex-shrink-0" />
+                    <div className="w-full">
+                      <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1">
+                        Selecciona el campeonato en disputa
+                      </label>
+                      <select
+                        value={torneoTituloId}
+                        onChange={e => setTorneoTituloId(e.target.value)}
+                        className="w-full p-2.5 bg-zinc-950 border border-zinc-700 rounded-lg text-xs font-bold text-white"
+                      >
+                        {TITULOS_SWD.map(t => (
+                          <option key={t.id} value={t.id}>{t.nombre}</option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          <button
+            type="submit"
+            className={`w-full font-black py-3 rounded-xl text-sm uppercase transition-colors ${
+              tipoEventoNuevo === 'torneo_relampago'
+                ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                : 'bg-red-600 hover:bg-red-700 text-white'
+            }`}
+          >
+            {tipoEventoNuevo === 'torneo_relampago' ? 'Crear Torneo Relámpago' : 'Crear show'}
           </button>
         </form>
 
         {shows.length > 0 && (
           <div className="pt-3 border-t border-zinc-800 space-y-2.5">
-            <div className="text-[10px] font-black uppercase text-zinc-400">Shows creados (Habilitar / Deshabilitar reportes)</div>
+            <div className="text-[10px] font-black uppercase text-zinc-400">Shows y Torneos creados (Habilitar / Deshabilitar reportes)</div>
             {shows.map(s => {
               const habilitado = s.reportesHabilitados !== false;
               const editandoEste = editShowId === s.id;
+              const esTorneoItem = s.tipoEvento === 'torneo_relampago';
 
               return (
                 <div key={s.id} className="bg-zinc-950 px-3.5 py-3 rounded-xl border border-zinc-800 text-xs space-y-3">
                   <div className="flex flex-wrap justify-between items-center gap-2">
                     <div className="text-left">
-                      <div className="font-bold text-white text-sm">
-                        {s.nombre} {s.tematica ? <span className="text-xs text-zinc-400 font-semibold">• {s.tematica}</span> : null}
+                      <div className="font-bold text-white text-sm flex flex-wrap items-center gap-2">
+                        <span>{s.nombre}</span>
+                        {esTorneoItem && (
+                          <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30">
+                            ⚡ Torneo ({s.torneo?.tipoEliminacion === 'doble' ? 'Doble Elim.' : 'Elim. Única'})
+                          </span>
+                        )}
                       </div>
                       {(s.fechaInicio || s.fechaFin) && (
                         <div className="text-[11px] text-zinc-400 mt-0.5">
