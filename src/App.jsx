@@ -293,24 +293,45 @@ function calcularEstadisticasLuchadores(luchas, luchadores) {
     const historial = [];
 
     luchas.forEach(m => {
-      const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
-      const esGanador = ganadores.includes(l.nombre);
+      const esSinGanador = Boolean(m.sinGanador) || m.ganador === 'Sin ganador';
+      const ganadores = esSinGanador
+        ? []
+        : (m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []));
+      const esGanador = !esSinGanador && ganadores.includes(l.nombre);
       const perdedorObj = (m.perdedores || []).find(p => p.nombre === l.nombre);
+      const participanteSinGanador = esSinGanador && (
+        (m.participantes || []).includes(l.nombre) ||
+        (m.participantesSinGanador || []).includes(l.nombre) ||
+        Boolean(perdedorObj)
+      );
 
-      if (esGanador) {
+      if (esSinGanador) {
+        if (participanteSinGanador) {
+          const finSinGanador = perdedorObj ? parseInt(perdedorObj.finishers || 0) : 0;
+          finishers += finSinGanador;
+          historial.push({
+            ...m,
+            ganadoresLista: [],
+            resultado: 'SIN GANADOR',
+            puntosObtenidos: 0,
+            misFinishers: finSinGanador
+          });
+        }
+      } else if (esGanador) {
         w++;
         const finGanador = m.finishersPorGanador && m.finishersPorGanador[l.nombre] !== undefined
           ? parseInt(m.finishersPorGanador[l.nombre] || 0)
           : parseInt(m.finishersGanador || 0);
         finishers += finGanador;
 
-        if (m.tipo === '1 vs 1') pts += 3;
-        else pts += 4;
+        const ptsGanador = m.tipo === '1 vs 1' ? 3 : 4;
+        pts += ptsGanador;
 
         historial.push({
           ...m,
           ganadoresLista: ganadores,
           resultado: 'VICTORIA',
+          puntosObtenidos: ptsGanador,
           misFinishers: finGanador
         });
       } else if (perdedorObj) {
@@ -321,6 +342,7 @@ function calcularEstadisticasLuchadores(luchas, luchadores) {
           ...m,
           ganadoresLista: ganadores,
           resultado: 'DERROTA',
+          puntosObtenidos: 1,
           misFinishers: perdedorObj.finishers || 0
         });
       }
@@ -329,6 +351,10 @@ function calcularEstadisticasLuchadores(luchas, luchadores) {
     let racha = 0;
     for (let i = historial.length - 1; i >= 0; i--) {
       const res = historial[i].resultado;
+      if (res === 'SIN GANADOR') {
+        racha = 0;
+        break;
+      }
       if (i === historial.length - 1) {
         racha = res === 'VICTORIA' ? 1 : -1;
       } else {
@@ -408,9 +434,6 @@ function claveFirmaLucha(evento = '', participantes = [], estipulacion = '') {
   return `${(evento || '').trim().toLowerCase()}::${partsOrdenados}::${estNormalizada}`;
 }
 
-// =========================================================================
-// MOTOR DE GENERACIÓN Y AVANCE DE TORNEOS RELÁMPAGO (ÚNICA Y DOBLE ELIM.)
-// =========================================================================
 function mezclarAleatoriamente(lista = []) {
   const copia = [...lista];
   for (let i = copia.length - 1; i > 0; i--) {
@@ -441,7 +464,6 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
   const matches = [];
   let wCounter = 1;
 
-  // 1. Ronda 1 (Preliminar) de Winners
   const prelimMatches = [];
   for (let i = 0; i < enPreliminar.length; i += 2) {
     const idxPar = i / 2;
@@ -466,13 +488,11 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
     matches.push(mObj);
   }
 
-  // Combinar BYEs + Ganadores de Preliminar para armar la ronda completa de potencia de 2
   const entradasRondaPrincipal = [
     ...slotsBye.map(b => ({ nombre: b.nombre, codigo: b.codigo, source: null })),
     ...prelimMatches.map(pm => ({ nombre: null, codigo: `Ganador ${pm.id}`, source: `W:${pm.id}` }))
   ];
 
-  // Emparejar extremos para equilibrar los BYE (ej: A1 vs Ganador W1, B1 vs Ganador W2)
   const ordenadosRondaPrincipal = [];
   let izq = 0;
   let der = entradasRondaPrincipal.length - 1;
@@ -538,17 +558,13 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
 
   const ultimoWinnersMatch = matches[matches.length - 1];
 
-  // Si es Eliminación Doble, construir el Losers Bracket + Gran Final (1W vs 1L)
   if (tipoEliminacion === 'doble') {
     const todosMatchesWinners = matches.filter(m => m.bracket === 'winners');
     let lCounter = 1;
     let lRondaNum = 1;
-
-    // Cola secuencial de fuentes de perdedores desde W1 hasta la Final de Winners
     let poolLosers = [];
 
     todosMatchesWinnersPorRonda.forEach((grupoW, idxGrupo) => {
-      // Incorporar los perdedores de esta ronda de Winners
       const nuevosCaidos = grupoW.map(wm => ({
         codigo: `Perdedor ${wm.id}`,
         source: `L:${wm.id}`
@@ -557,7 +573,6 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
       if (idxGrupo === 0) {
         poolLosers = [...nuevosCaidos];
       } else {
-        // Primero reducir el pool actual si tiene más de 1 y luego cruzar contra los nuevos caídos
         while (poolLosers.length > nuevosCaidos.length && poolLosers.length >= 2) {
           const a = poolLosers.shift();
           const b = poolLosers.shift();
@@ -582,7 +597,6 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
           lRondaNum++;
         }
 
-        // Cruzar sobrevivientes de Losers contra los recién caídos de Winners
         const combinados = [];
         const maxLen = Math.max(poolLosers.length, nuevosCaidos.length);
         for (let k = 0; k < maxLen; k++) {
@@ -621,7 +635,6 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
         lRondaNum++;
       }
 
-      // Reducir si quedaron pares en la primera ronda de Losers
       if (idxGrupo === 0 && poolLosers.length >= 2) {
         const siguientesL1 = [];
         while (poolLosers.length >= 2) {
@@ -681,7 +694,6 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
 
     const finalLosers = poolLosers[0] || { codigo: '1L', source: null };
 
-    // Gran Final (1W vs 1L)
     matches.push({
       id: 'GF',
       bracket: 'grand_final',
@@ -711,11 +723,10 @@ function propagarResultadosTorneo(torneoData, matchIdReportado, ganadorNombre, p
 
   const matchesActualizados = torneoData.matches.map(m =>
     m.id === matchIdReportado
-      ? { ...m, winner: ganadorNombre, loser: perdedorNombre }
+      ? { ...m, winner: ganadorNombre || null, loser: perdedorNombre || null }
       : { ...m }
   );
 
-  // Resolver referencias en cadena (W:<id> o L:<id>)
   const mapaMatches = new Map(matchesActualizados.map(m => [m.id, m]));
   const resolverFuente = (sourceStr) => {
     if (!sourceStr) return null;
@@ -837,7 +848,6 @@ function MatchCardIndividual({ item, buscarManager, cardRef = null }) {
   );
 }
 
-// COMPONENTE VISUAL DE BRACKETS PARA TORNEO RELÁMPAGO EN CARTELERA
 function VistaBracketsTorneo({ showObj, buscarManager }) {
   const torneo = showObj?.torneo;
   const esDoble = torneo?.tipoEliminacion === 'doble';
@@ -946,7 +956,6 @@ function VistaBracketsTorneo({ showObj, buscarManager }) {
 
   return (
     <div className="space-y-5">
-      {/* Banner superior del Torneo */}
       <div className="flex flex-wrap items-center justify-center gap-2">
         <span className="bg-red-600/20 text-red-300 border border-red-500/40 text-[10px] font-black uppercase tracking-widest px-3 py-1 rounded-full">
           ⚡ Torneo Relámpago • {esDoble ? 'Doble Eliminación (Winners + Losers)' : 'Eliminación Única'} ({(torneo.participantes || []).length} Participantes)
@@ -984,7 +993,6 @@ function VistaBracketsTorneo({ showObj, buscarManager }) {
         </div>
       )}
 
-      {/* Pestañas Winners / Losers si es Eliminación Doble */}
       {esDoble && (
         <div className="grid grid-cols-2 gap-2 bg-zinc-950 p-1.5 rounded-2xl border border-zinc-800">
           <button
@@ -1012,7 +1020,6 @@ function VistaBracketsTorneo({ showObj, buscarManager }) {
         </div>
       )}
 
-      {/* Vista Winners Bracket (o cuadro completo en eliminación única) */}
       {(!esDoble || tabBracket === 'winners') && (
         <div className="space-y-4">
           {slotsBye.length > 0 && (
@@ -1059,7 +1066,6 @@ function VistaBracketsTorneo({ showObj, buscarManager }) {
         </div>
       )}
 
-      {/* Vista Losers Bracket (solo Eliminación Doble) */}
       {esDoble && tabBracket === 'losers' && (
         <div className="space-y-4">
           <div className="bg-zinc-950/80 border border-zinc-800 rounded-xl px-3.5 py-2.5 text-xs text-zinc-300 text-left">
@@ -1240,7 +1246,6 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
 
   const esTorneoRelampago = showActivo?.tipoEvento === 'torneo_relampago' && Boolean(showActivo?.torneo);
 
-  // Si es torneo relámpago, construimos los combates activos (con ambos rivales ya definidos)
   const luchasTorneoActivas = React.useMemo(() => {
     if (!esTorneoRelampago) return [];
     const matches = showActivo.torneo.matches || [];
@@ -1630,8 +1635,21 @@ function VistaRanking({ luchas, luchadores }) {
                     <div className="space-y-2 max-w-md mx-auto">
                       {fila.historial.map((h, idx) => {
                         const tituloH = TITULOS_SWD.find(t => t.id === h.tituloId);
+                        const esSinGanadorHist = h.resultado === 'SIN GANADOR';
+                        const esVictoriaHist = h.resultado === 'VICTORIA';
+                        const rivalesSinGanador = (h.participantes || []).filter(p => p !== fila.nombre);
+
                         return (
-                          <div key={idx} className={`p-2.5 rounded-xl border text-xs flex justify-between items-center gap-2 ${h.resultado === 'VICTORIA' ? 'bg-emerald-950/30 border-emerald-800/50' : 'bg-red-950/20 border-red-900/40'}`}>
+                          <div
+                            key={idx}
+                            className={`p-2.5 rounded-xl border text-xs flex justify-between items-center gap-2 ${
+                              esSinGanadorHist
+                                ? 'bg-zinc-900/70 border-zinc-700/70'
+                                : esVictoriaHist
+                                ? 'bg-emerald-950/30 border-emerald-800/50'
+                                : 'bg-red-950/20 border-red-900/40'
+                            }`}
+                          >
                             <div className="text-left min-w-0 flex-1">
                               <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-zinc-400 font-bold uppercase">
                                 <span>{h.evento} • {h.tipo}</span>
@@ -1643,13 +1661,25 @@ function VistaRanking({ luchas, luchadores }) {
                                 )}
                               </div>
                               <div className="font-bold text-zinc-200 mt-0.5 break-words">
-                                {h.resultado === 'VICTORIA'
+                                {esSinGanadorHist
+                                  ? `Sin ganador ante ${rivalesSinGanador.join(', ') || 'rivales'}`
+                                  : esVictoriaHist
                                   ? `Venció a ${(h.perdedores || []).map(p => p.nombre).join(', ')}`
                                   : `Cayó ante ${(h.ganadoresLista || [h.ganador]).join(' y ')}`}
                               </div>
                             </div>
                             <div className="text-right flex-shrink-0">
-                              <span className={`text-[10px] font-black px-2 py-0.5 rounded ${h.resultado === 'VICTORIA' ? 'bg-emerald-600/30 text-emerald-400' : 'bg-red-600/20 text-red-400'}`}>{h.resultado}</span>
+                              <span
+                                className={`text-[10px] font-black px-2 py-0.5 rounded ${
+                                  esSinGanadorHist
+                                    ? 'bg-zinc-800 text-zinc-300'
+                                    : esVictoriaHist
+                                    ? 'bg-emerald-600/30 text-emerald-400'
+                                    : 'bg-red-600/20 text-red-400'
+                                }`}
+                              >
+                                {esSinGanadorHist ? 'SIN GANADOR (0 PTS)' : h.resultado}
+                              </span>
                               <div className="text-[10px] text-amber-400 font-bold mt-1">⚡ {h.misFinishers} Fin.</div>
                             </div>
                           </div>
@@ -1712,7 +1742,13 @@ function VistaResultados({ luchas, shows }) {
         <div className="bg-zinc-900 rounded-2xl p-8 text-center text-zinc-500 border border-zinc-800">No hay luchas reportadas aún.</div>
       ) : ordenadas.map(m => {
         const tituloObj = TITULOS_SWD.find(t => t.id === m.tituloId);
-        const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
+        const esSinGanador = Boolean(m.sinGanador) || m.ganador === 'Sin ganador';
+        const ganadores = esSinGanador
+          ? []
+          : (m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []));
+        const participantesSinGanador = m.participantesSinGanador && m.participantesSinGanador.length > 0
+          ? m.participantesSinGanador
+          : (m.perdedores || []).map(p => p.nombre);
         const linkMatch = normalizarUrl(m.linkLucha || '');
 
         return (
@@ -1731,7 +1767,7 @@ function VistaResultados({ luchas, shows }) {
                   </a>
                 )}
                 <span className="text-[10px] font-bold bg-zinc-800 text-zinc-300 px-2.5 py-0.5 rounded-full">
-                  {m.estipulacion || m.tipo} • Pinfall
+                  {m.estipulacion || m.tipo} • {esSinGanador ? 'Sin ganador (0 pts)' : 'Pinfall'}
                 </span>
               </div>
             </div>
@@ -1744,29 +1780,52 @@ function VistaResultados({ luchas, shows }) {
               </div>
             )}
             <div className="space-y-2">
-              {ganadores.map((gNombre, gIdx) => {
-                const finG = m.finishersPorGanador && m.finishersPorGanador[gNombre] !== undefined
-                  ? m.finishersPorGanador[gNombre]
-                  : m.finishersGanador;
-                return (
-                  <div key={gIdx} className="flex justify-between items-center bg-emerald-950/30 border border-emerald-800/40 p-2.5 rounded-xl">
-                    <div className="flex items-center gap-2.5">
-                      <RenderLuchador nombre={gNombre} className="w-10 h-10 flex-shrink-0" />
-                      <div className="font-black text-emerald-400 text-sm text-left">🏆 {gNombre}</div>
+              {esSinGanador ? (
+                <>
+                  <div className="bg-zinc-950 border border-zinc-700/70 px-3 py-2 rounded-xl text-center text-xs font-black uppercase text-zinc-300">
+                    ⚖️ Sin ganador • 0 puntos para ambos
+                  </div>
+                  {participantesSinGanador.map((pNombre, i) => {
+                    const pObj = (m.perdedores || []).find(item => item.nombre === pNombre);
+                    const finP = pObj ? pObj.finishers : 0;
+                    return (
+                      <div key={i} className="flex justify-between items-center bg-zinc-950/70 border border-zinc-800/90 p-2.5 rounded-xl">
+                        <div className="flex items-center gap-2.5">
+                          <RenderLuchador nombre={pNombre} className="w-10 h-10 flex-shrink-0" />
+                          <div className="font-bold text-zinc-200 text-sm text-left">{pNombre}</div>
+                        </div>
+                        <div className="text-xs font-bold text-zinc-400">⚡ {finP} Finishers • 0 pts</div>
+                      </div>
+                    );
+                  })}
+                </>
+              ) : (
+                <>
+                  {ganadores.map((gNombre, gIdx) => {
+                    const finG = m.finishersPorGanador && m.finishersPorGanador[gNombre] !== undefined
+                      ? m.finishersPorGanador[gNombre]
+                      : m.finishersGanador;
+                    return (
+                      <div key={gIdx} className="flex justify-between items-center bg-emerald-950/30 border border-emerald-800/40 p-2.5 rounded-xl">
+                        <div className="flex items-center gap-2.5">
+                          <RenderLuchador nombre={gNombre} className="w-10 h-10 flex-shrink-0" />
+                          <div className="font-black text-emerald-400 text-sm text-left">🏆 {gNombre}</div>
+                        </div>
+                        <div className="text-xs font-bold text-amber-400">⚡ {finG} Finishers</div>
+                      </div>
+                    );
+                  })}
+                  {(m.perdedores || []).map((p, i) => (
+                    <div key={i} className="flex justify-between items-center bg-zinc-950/60 border border-zinc-800/80 p-2.5 rounded-xl">
+                      <div className="flex items-center gap-2.5">
+                        <RenderLuchador nombre={p.nombre} className="w-10 h-10 flex-shrink-0" />
+                        <div className="font-semibold text-zinc-400 text-sm text-left">❌ {p.nombre}</div>
+                      </div>
+                      <div className="text-xs font-bold text-zinc-500">⚡ {p.finishers} Finishers</div>
                     </div>
-                    <div className="text-xs font-bold text-amber-400">⚡ {finG} Finishers</div>
-                  </div>
-                );
-              })}
-              {(m.perdedores || []).map((p, i) => (
-                <div key={i} className="flex justify-between items-center bg-zinc-950/60 border border-zinc-800/80 p-2.5 rounded-xl">
-                  <div className="flex items-center gap-2.5">
-                    <RenderLuchador nombre={p.nombre} className="w-10 h-10 flex-shrink-0" />
-                    <div className="font-semibold text-zinc-400 text-sm text-left">❌ {p.nombre}</div>
-                  </div>
-                  <div className="text-xs font-bold text-zinc-500">⚡ {p.finishers} Finishers</div>
-                </div>
-              ))}
+                  ))}
+                </>
+              )}
             </div>
           </div>
         );
@@ -1775,7 +1834,7 @@ function VistaResultados({ luchas, shows }) {
   );
 }
 
-// 4. VISTA REPORTAR LUCHA (SOPORTA SHOW REGULAR Y TORNEOS RELÁMPAGO CON AVANCE AUTOMÁTICO)
+// 4. VISTA REPORTAR LUCHA (CON OPCIÓN "SIN GANADOR" -> 0 PUNTOS A LOS DOS)
 function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVista, setLuchaReciente }) {
   const showsHabilitados = shows.filter(s => s.reportesHabilitados !== false);
 
@@ -1787,13 +1846,14 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
 
   const showDestino = showsHabilitados[0] || shows[0] || null;
   const esTorneoRelampago = showDestino?.tipoEvento === 'torneo_relampago' && Boolean(showDestino?.torneo);
+  const esSinGanador = ganadorUnico === '__SIN_GANADOR__';
 
   const firmasYaReportadas = React.useMemo(() => {
     const setFirmas = new Set();
     luchas.forEach(m => {
-      const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
+      const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador && m.ganador !== 'Sin ganador' ? [m.ganador] : []);
       const perdedoresNombres = (m.perdedores || []).map(p => p.nombre);
-      const todos = [...ganadores, ...perdedoresNombres].filter(Boolean);
+      const todos = [...ganadores, ...perdedoresNombres, ...(m.participantesSinGanador || [])].filter(Boolean);
       const est = m.estipulacion || 'Normal Match';
       setFirmas.add(claveFirmaLucha(m.evento || showDestino?.nombre || '', todos, est));
     });
@@ -1882,22 +1942,29 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
     e.preventDefault();
     if (!showDestino) return alert('No hay un show habilitado para reportar resultados.');
     if (!luchaElegida) return alert('No hay luchas pendientes por reportar.');
-    if (!ganadorUnico) return alert('Selecciona al luchador ganador.');
+    if (!ganadorUnico) return alert('Selecciona al luchador ganador o "Sin ganador".');
 
-    const listaGanadores = esTagTeam
-      ? participantesLucha.slice(0, 2)
-      : [ganadorUnico];
+    const sinGanadorActivo = !esTagTeam && ganadorUnico === '__SIN_GANADOR__';
 
-    const listaPerdedores = participantesLucha
-      .filter(p => !listaGanadores.includes(p))
-      .map(p => ({
-        nombre: p,
-        finishers: parseInt(finishersPorParticipante[p] ?? 0)
-      }));
+    const listaGanadores = sinGanadorActivo
+      ? []
+      : (esTagTeam ? participantesLucha.slice(0, 2) : [ganadorUnico]);
+
+    const listaPerdedores = sinGanadorActivo
+      ? participantesLucha.map(p => ({
+          nombre: p,
+          finishers: parseInt(finishersPorParticipante[p] ?? 0)
+        }))
+      : participantesLucha
+          .filter(p => !listaGanadores.includes(p))
+          .map(p => ({
+            nombre: p,
+            finishers: parseInt(finishersPorParticipante[p] ?? 0)
+          }));
 
     const finishersPorGanador = {};
     listaGanadores.forEach(gNombre => {
-      finishersPorGanador[gNombre] = parseInt(finishersPorParticipante[gNombre] ?? 1);
+      finishersPorGanador[gNombre] = parseInt(finishersPorGanador[gNombre] ?? 1);
     });
 
     const ahoraIso = new Date().toISOString();
@@ -1912,9 +1979,12 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
       esTitular: esTitularLucha,
       tituloId: tituloLuchaId,
       linkLucha: linkLucha.trim(),
-      ganador: listaGanadores[0],
+      sinGanador: sinGanadorActivo,
+      participantes: participantesLucha,
+      participantesSinGanador: sinGanadorActivo ? participantesLucha : [],
+      ganador: sinGanadorActivo ? 'Sin ganador' : listaGanadores[0],
       ganadores: listaGanadores,
-      finishersGanador: parseInt(finishersPorGanador[listaGanadores[0]] ?? 1),
+      finishersGanador: sinGanadorActivo ? 0 : parseInt(finishersPorGanador[listaGanadores[0]] ?? 1),
       finishersPorGanador,
       perdedores: listaPerdedores,
       fecha: ahoraIso
@@ -1922,8 +1992,7 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
 
     await addDoc(collection(db, 'luchas'), nuevaLucha);
 
-    // Si es Torneo Relámpago, propagar resultado en los brackets del show
-    if (esTorneoRelampago && luchaElegida.torneoMatchId) {
+    if (esTorneoRelampago && luchaElegida.torneoMatchId && !sinGanadorActivo) {
       const perdedorUnico = listaPerdedores[0]?.nombre || '';
       const torneoActualizado = propagarResultadosTorneo(
         showDestino.torneo,
@@ -1937,8 +2006,7 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
       });
     }
 
-    // Si es lucha titular (o Gran Final de torneo con título), coronar/actualizar campeón
-    if (esTitularLucha && tituloLuchaId) {
+    if (esTitularLucha && tituloLuchaId && !sinGanadorActivo) {
       const actual = campeones[tituloLuchaId];
       const campeonPrincipal = listaGanadores.join(' y ');
       const mismoCampeon = actual?.luchador === campeonPrincipal;
@@ -2043,7 +2111,13 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
                 {participantesLucha.map(p => (
                   <option key={p} value={p}>{p}</option>
                 ))}
+                <option value="__SIN_GANADOR__">Sin ganador (0 pts a los dos)</option>
               </select>
+            )}
+            {esSinGanador && (
+              <p className="text-[11px] font-bold text-zinc-400 mt-1.5">
+                ⚖️ Se registrará como <strong>Sin ganador</strong> y se asignarán <strong>0 puntos</strong> a todos los participantes de esta lucha.
+              </p>
             )}
           </div>
         )}
@@ -2054,9 +2128,11 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
               {esTorneoRelampago ? '3. Finishers realizados por cada luchador' : '4. Finishers realizados por cada luchador'}
             </div>
             {participantesLucha.map(partNombre => {
-              const esGanadorActual = esTagTeam
-                ? participantesLucha.slice(0, 2).includes(partNombre)
-                : partNombre === ganadorUnico;
+              const esGanadorActual = !esSinGanador && (
+                esTagTeam
+                  ? participantesLucha.slice(0, 2).includes(partNombre)
+                  : partNombre === ganadorUnico
+              );
 
               return (
                 <div
@@ -2067,8 +2143,8 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
                     <RenderLuchador nombre={partNombre} className="w-10 h-10 flex-shrink-0" />
                     <div className="text-left min-w-0">
                       <div className="text-xs font-black text-white truncate">{partNombre}</div>
-                      <div className={`text-[10px] font-bold ${esGanadorActual ? 'text-emerald-400' : 'text-zinc-400'}`}>
-                        {esGanadorActual ? 'Ganador' : 'Rival'}
+                      <div className={`text-[10px] font-bold ${esSinGanador ? 'text-zinc-400' : esGanadorActual ? 'text-emerald-400' : 'text-zinc-400'}`}>
+                        {esSinGanador ? 'Sin ganador (0 pts)' : esGanadorActual ? 'Ganador' : 'Rival'}
                       </div>
                     </div>
                   </div>
@@ -2119,7 +2195,13 @@ function TarjetaLucha({ lucha, setVista }) {
   if (!lucha) return null;
 
   const tituloObj = TITULOS_SWD.find(t => t.id === lucha.tituloId);
-  const ganadores = lucha.ganadores && lucha.ganadores.length > 0 ? lucha.ganadores : (lucha.ganador ? [lucha.ganador] : []);
+  const esSinGanador = Boolean(lucha.sinGanador) || lucha.ganador === 'Sin ganador';
+  const ganadores = esSinGanador
+    ? []
+    : (lucha.ganadores && lucha.ganadores.length > 0 ? lucha.ganadores : (lucha.ganador ? [lucha.ganador] : []));
+  const participantesSinGanador = lucha.participantesSinGanador && lucha.participantesSinGanador.length > 0
+    ? lucha.participantesSinGanador
+    : (lucha.perdedores || []).map(p => p.nombre);
 
   const compartir = async () => {
     const altoElemento = ref.current?.scrollHeight || 900;
@@ -2152,7 +2234,7 @@ function TarjetaLucha({ lucha, setVista }) {
           <LogoLigaSWD className="h-14 w-auto mx-auto mb-1" />
           <div className="text-lg font-black uppercase mt-1 leading-snug">{lucha.evento}</div>
           <div className="text-[10px] text-zinc-400 font-bold uppercase">
-            {lucha.estipulacion || lucha.tipo} • Victoria vía Pinfall
+            {lucha.estipulacion || lucha.tipo} • {esSinGanador ? 'Sin ganador (0 pts)' : 'Victoria vía Pinfall'}
           </div>
         </div>
 
@@ -2165,35 +2247,60 @@ function TarjetaLucha({ lucha, setVista }) {
           </div>
         )}
 
-        <div className="bg-emerald-950/40 border border-emerald-500/40 p-4 rounded-2xl space-y-3 mb-3">
-          <div className="text-[10px] font-black text-emerald-400 uppercase tracking-widest text-center">
-            {ganadores.length > 1 ? 'GANADORES' : 'GANADOR'}
-          </div>
-          {ganadores.map((gNombre, gIdx) => {
-            const finG = lucha.finishersPorGanador && lucha.finishersPorGanador[gNombre] !== undefined
-              ? lucha.finishersPorGanador[gNombre]
-              : lucha.finishersGanador;
-            return (
-              <div key={gIdx} className="flex flex-col items-center text-center border-t first:border-t-0 border-emerald-800/30 pt-2 first:pt-0">
-                <RenderLuchador nombre={gNombre} className="w-16 h-16 mb-1.5" />
-                <div className="text-xl font-black text-white leading-snug">{gNombre}</div>
-                <div className="text-xs font-bold text-amber-400 mt-0.5">⚡ {finG} Finishers</div>
-              </div>
-            );
-          })}
-        </div>
-
-        <div className="space-y-1.5">
-          {(lucha.perdedores || []).map((p, i) => (
-            <div key={i} className="bg-zinc-900/90 border border-zinc-800 px-3 py-2 rounded-xl flex justify-between items-center text-xs">
-              <div className="flex items-center gap-2">
-                <RenderLuchador nombre={p.nombre} className="w-8 h-8" />
-                <span className="text-zinc-300 font-bold leading-snug">❌ {p.nombre}</span>
-              </div>
-              <span className="text-zinc-500 font-bold">⚡ {p.finishers} Fin.</span>
+        {esSinGanador ? (
+          <div className="space-y-2 mb-3">
+            <div className="bg-zinc-900 border border-zinc-700 p-4 rounded-2xl text-center">
+              <div className="text-[10px] font-black text-zinc-400 uppercase tracking-widest">RESULTADO</div>
+              <div className="text-xl font-black text-white mt-1">Sin ganador</div>
+              <div className="text-xs font-bold text-zinc-400 mt-0.5">0 puntos para los dos</div>
             </div>
-          ))}
-        </div>
+            {participantesSinGanador.map((pNombre, idx) => {
+              const pObj = (lucha.perdedores || []).find(item => item.nombre === pNombre);
+              const finP = pObj ? pObj.finishers : 0;
+              return (
+                <div key={idx} className="bg-zinc-900/90 border border-zinc-800 px-3 py-2 rounded-xl flex justify-between items-center text-xs">
+                  <div className="flex items-center gap-2">
+                    <RenderLuchador nombre={pNombre} className="w-8 h-8" />
+                    <span className="text-zinc-200 font-bold leading-snug">{pNombre}</span>
+                  </div>
+                  <span className="text-zinc-400 font-bold">⚡ {finP} Fin. • 0 pts</span>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <>
+            <div className="bg-emerald-950/40 border border-emerald-500/40 p-4 rounded-2xl space-y-3 mb-3">
+              <div className="text-[10px] font-black text-emerald-400 uppercase tracking-widest text-center">
+                {ganadores.length > 1 ? 'GANADORES' : 'GANADOR'}
+              </div>
+              {ganadores.map((gNombre, gIdx) => {
+                const finG = lucha.finishersPorGanador && lucha.finishersPorGanador[gNombre] !== undefined
+                  ? lucha.finishersPorGanador[gNombre]
+                  : lucha.finishersGanador;
+                return (
+                  <div key={gIdx} className="flex flex-col items-center text-center border-t first:border-t-0 border-emerald-800/30 pt-2 first:pt-0">
+                    <RenderLuchador nombre={gNombre} className="w-16 h-16 mb-1.5" />
+                    <div className="text-xl font-black text-white leading-snug">{gNombre}</div>
+                    <div className="text-xs font-bold text-amber-400 mt-0.5">⚡ {finG} Finishers</div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="space-y-1.5">
+              {(lucha.perdedores || []).map((p, i) => (
+                <div key={i} className="bg-zinc-900/90 border border-zinc-800 px-3 py-2 rounded-xl flex justify-between items-center text-xs">
+                  <div className="flex items-center gap-2">
+                    <RenderLuchador nombre={p.nombre} className="w-8 h-8" />
+                    <span className="text-zinc-300 font-bold leading-snug">❌ {p.nombre}</span>
+                  </div>
+                  <span className="text-zinc-500 font-bold">⚡ {p.finishers} Fin.</span>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
       </div>
 
       <button onClick={compartir} className="mt-6 w-full max-w-sm bg-emerald-600 hover:bg-emerald-700 text-white font-black py-4 rounded-2xl shadow-lg">
@@ -2209,9 +2316,8 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
   const [pass, setPass] = useState('');
   const formCarteleraRef = useRef(null);
 
-  // 1.- Crear Show / Torneo Relámpago y control de reportes
-  const [tipoEventoNuevo, setTipoEventoNuevo] = useState('regular'); // 'regular' | 'torneo_relampago'
-  const [tipoEliminacionTorneo, setTipoEliminacionTorneo] = useState('doble'); // 'unica' | 'doble'
+  const [tipoEventoNuevo, setTipoEventoNuevo] = useState('regular');
+  const [tipoEliminacionTorneo, setTipoEliminacionTorneo] = useState('doble');
   const [filtroDivisionTorneo, setFiltroDivisionTorneo] = useState('Masculino');
   const [participantesTorneoSel, setParticipantesTorneoSel] = useState({});
   const [torneoTieneTitulo, setTorneoTieneTitulo] = useState(false);
@@ -2286,7 +2392,7 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
     const historiasCalc = [];
 
     luchas.forEach(m => {
-      const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
+      const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador && m.ganador !== 'Sin ganador' ? [m.ganador] : []);
       ganadores.forEach(g => {
         (m.perdedores || []).forEach(p => {
           const par = [g, p.nombre].sort().join(' vs ');
@@ -3050,7 +3156,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
       <div className="bg-zinc-900 p-6 rounded-2xl border border-zinc-800 space-y-4">
         <h2 className="text-lg font-black uppercase text-red-400">1.- Crear Show y Control de Reportes</h2>
         <form onSubmit={crearShow} className="space-y-4">
-          {/* Selector de modalidad: Show Regular vs Torneo Relámpago */}
           <div className="grid grid-cols-2 gap-2.5 bg-zinc-950 p-1.5 rounded-2xl border border-zinc-800">
             <button
               type="button"
@@ -3139,7 +3244,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
             </div>
           </div>
 
-          {/* Opciones exclusivas cuando se elige "Torneo Relámpago" */}
           {tipoEventoNuevo === 'torneo_relampago' && (
             <div className="bg-zinc-950/90 border border-amber-500/40 rounded-2xl p-4 space-y-4 text-left">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2.5">
@@ -3151,7 +3255,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                 </span>
               </div>
 
-              {/* Formato de eliminación: Única vs Doble */}
               <div>
                 <label className="block text-[10px] font-bold text-zinc-400 uppercase mb-1.5">
                   Formato de eliminación
@@ -3189,7 +3292,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                 </div>
               </div>
 
-              {/* Selección de participantes del torneo */}
               <div className="space-y-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <label className="text-[10px] font-bold text-zinc-400 uppercase">
@@ -3257,7 +3359,6 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
                 )}
               </div>
 
-              {/* Pregunta de título en disputa */}
               <div className="pt-2 border-t border-zinc-800 space-y-2.5">
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input
@@ -3863,12 +3964,24 @@ function VistaAdmin({ luchas, luchadores, campeones, cartelera, shows }) {
           {luchasOrdenadasPublicacion.length === 0 ? (
             <p className="text-xs text-zinc-500 text-center py-4">No hay luchas registradas.</p>
           ) : luchasOrdenadasPublicacion.map(m => {
-            const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []);
+            const esSinGanadorReg = Boolean(m.sinGanador) || m.ganador === 'Sin ganador';
+            const ganadores = esSinGanadorReg
+              ? []
+              : (m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []));
+            const rivalesReg = esSinGanadorReg
+              ? (m.participantesSinGanador && m.participantesSinGanador.length > 0
+                  ? m.participantesSinGanador
+                  : (m.perdedores || []).map(p => p.nombre))
+              : (m.perdedores || []).map(p => p.nombre);
             return (
               <div key={m.id} className="flex justify-between items-center bg-zinc-950 p-3 rounded-xl border border-zinc-800 text-xs">
                 <div className="text-left">
                   <div className="font-bold text-red-400">{m.evento} • {m.estipulacion || m.tipo}</div>
-                  <div className="text-white font-semibold">🏆 {ganadores.join(' y ')} vs {(m.perdedores || []).map(p => p.nombre).join(', ')}</div>
+                  <div className="text-white font-semibold">
+                    {esSinGanadorReg
+                      ? `⚖️ Sin ganador (${rivalesReg.join(', ')}) • 0 pts`
+                      : `🏆 ${ganadores.join(' y ')} vs ${rivalesReg.join(', ')}`}
+                  </div>
                   <div className="text-[10px] text-zinc-500">{m.fecha ? new Date(m.fecha).toLocaleString('es-MX', { dateStyle: 'short', timeStyle: 'short' }) : ''}</div>
                 </div>
                 <button type="button" onClick={() => borrarLucha(m.id)} className="bg-red-600/20 text-red-400 hover:bg-red-600 hover:text-white font-bold px-3 py-1.5 rounded-lg">Eliminar</button>
