@@ -428,9 +428,13 @@ function obtenerEstipulacionConPrioridadNormal(indice, semilla = 0) {
   return alternativas[(indice + semilla) % alternativas.length];
 }
 
+function claveParticipantesOrdenados(participantes = []) {
+  return [...(participantes || [])].map(p => (p || '').trim().toLowerCase()).filter(Boolean).sort().join('|');
+}
+
 function claveFirmaLucha(evento = '', participantes = [], estipulacion = '') {
-  const partsOrdenados = [...(participantes || [])].filter(Boolean).sort().join('|').toLowerCase();
-  const estNormalizada = (estipulacion || '').trim().toLowerCase();
+  const partsOrdenados = claveParticipantesOrdenados(participantes);
+  const estNormalizada = (estipulacion || 'Normal Match').trim().toLowerCase();
   return `${(evento || '').trim().toLowerCase()}::${partsOrdenados}::${estNormalizada}`;
 }
 
@@ -482,6 +486,8 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
       source2: null,
       winner: null,
       loser: null,
+      resuelto: false,
+      sinGanador: false,
       estipulacion: 'Normal Match'
     };
     prelimMatches.push(mObj);
@@ -540,6 +546,8 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
         source2: e2.source || null,
         winner: null,
         loser: null,
+        resuelto: false,
+        sinGanador: false,
         estipulacion: 'Normal Match'
       };
       matchesEstaRonda.push(mObj);
@@ -559,7 +567,6 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
   const ultimoWinnersMatch = matches[matches.length - 1];
 
   if (tipoEliminacion === 'doble') {
-    const todosMatchesWinners = matches.filter(m => m.bracket === 'winners');
     let lCounter = 1;
     let lRondaNum = 1;
     let poolLosers = [];
@@ -590,6 +597,8 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
             source2: b.source,
             winner: null,
             loser: null,
+            resuelto: false,
+            sinGanador: false,
             estipulacion: 'Normal Match'
           };
           matches.push(lMatch);
@@ -623,6 +632,8 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
             source2: e2.source,
             winner: null,
             loser: null,
+            resuelto: false,
+            sinGanador: false,
             estipulacion: 'Normal Match'
           };
           matches.push(lMatch);
@@ -654,6 +665,8 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
             source2: e2.source,
             winner: null,
             loser: null,
+            resuelto: false,
+            sinGanador: false,
             estipulacion: 'Normal Match'
           };
           matches.push(lMatch);
@@ -685,6 +698,8 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
         source2: e2.source,
         winner: null,
         loser: null,
+        resuelto: false,
+        sinGanador: false,
         estipulacion: 'Normal Match'
       };
       matches.push(lMatch);
@@ -707,6 +722,8 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
       source2: finalLosers.source,
       winner: null,
       loser: null,
+      resuelto: false,
+      sinGanador: false,
       estipulacion: 'Normal Match'
     });
   }
@@ -718,12 +735,18 @@ function generarEstructuraTorneo({ participantesNombres = [], tipoEliminacion = 
   };
 }
 
-function propagarResultadosTorneo(torneoData, matchIdReportado, ganadorNombre, perdedorNombre) {
+function propagarResultadosTorneo(torneoData, matchIdReportado, ganadorNombre, perdedorNombre, sinGanadorFlag = false) {
   if (!torneoData || !Array.isArray(torneoData.matches)) return torneoData;
 
   const matchesActualizados = torneoData.matches.map(m =>
     m.id === matchIdReportado
-      ? { ...m, winner: ganadorNombre || null, loser: perdedorNombre || null }
+      ? {
+          ...m,
+          winner: sinGanadorFlag ? null : (ganadorNombre || null),
+          loser: sinGanadorFlag ? null : (perdedorNombre || null),
+          sinGanador: Boolean(sinGanadorFlag),
+          resuelto: true
+        }
       : { ...m }
   );
 
@@ -878,15 +901,18 @@ function VistaBracketsTorneo({ showObj, buscarManager }) {
   const rondasLosers = agruparPorRonda(matchesLosers);
 
   const renderTarjetaLlave = (m) => {
-    const listoParaJugar = Boolean(m.p1 && m.p2 && !m.winner);
-    const finalizado = Boolean(m.winner);
+    const estaResuelto = Boolean(m.resuelto || m.winner || m.sinGanador);
+    const listoParaJugar = Boolean(m.p1 && m.p2 && !estaResuelto);
+    const esSinGanadorLlave = Boolean(estaResuelto && !m.winner);
 
     return (
       <div
         key={m.id}
         className={`rounded-2xl border p-3 text-left transition-all ${
-          finalizado
-            ? 'bg-zinc-950/90 border-emerald-600/40'
+          estaResuelto
+            ? esSinGanadorLlave
+              ? 'bg-zinc-950/90 border-zinc-700/70'
+              : 'bg-zinc-950/90 border-emerald-600/40'
             : listoParaJugar
             ? 'bg-zinc-900 border-red-500/60 shadow-lg shadow-red-950/20'
             : 'bg-zinc-950/60 border-zinc-800/80'
@@ -898,14 +924,16 @@ function VistaBracketsTorneo({ showObj, buscarManager }) {
           </span>
           <span
             className={`text-[9px] font-black px-2 py-0.5 rounded-full uppercase ${
-              finalizado
-                ? 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/30'
+              estaResuelto
+                ? esSinGanadorLlave
+                  ? 'bg-zinc-800 text-zinc-300 border border-zinc-700'
+                  : 'bg-emerald-600/20 text-emerald-400 border border-emerald-500/30'
                 : listoParaJugar
                 ? 'bg-red-600/20 text-red-300 border border-red-500/30'
                 : 'bg-zinc-800 text-zinc-400'
             }`}
           >
-            {finalizado ? 'Finalizado' : listoParaJugar ? 'Por jugar' : 'Esperando rival'}
+            {estaResuelto ? (esSinGanadorLlave ? 'Sin ganador' : 'Finalizado') : listoParaJugar ? 'Por jugar' : 'Esperando rival'}
           </span>
         </div>
 
@@ -914,8 +942,8 @@ function VistaBracketsTorneo({ showObj, buscarManager }) {
             { nombre: m.p1, codigo: m.codigoA },
             { nombre: m.p2, codigo: m.codigoB }
           ].map((slot, sIdx) => {
-            const esGanadorSlot = finalizado && slot.nombre && m.winner === slot.nombre;
-            const esPerdedorSlot = finalizado && slot.nombre && m.loser === slot.nombre;
+            const esGanadorSlot = estaResuelto && !esSinGanadorLlave && slot.nombre && m.winner === slot.nombre;
+            const esPerdedorSlot = estaResuelto && !esSinGanadorLlave && slot.nombre && m.loser === slot.nombre;
 
             return (
               <div
@@ -1252,7 +1280,7 @@ function VistaCartelera({ cartelera, luchadores, shows }) {
     const ultimoId = matches[matches.length - 1]?.id;
 
     return matches
-      .filter(m => m.p1 && m.p2)
+      .filter(m => m.p1 && m.p2 && !m.resuelto && !m.winner && !m.sinGanador)
       .map(m => {
         const esFinalTorneo = m.id === ultimoId;
         return {
@@ -1783,7 +1811,7 @@ function VistaResultados({ luchas, shows }) {
               {esSinGanador ? (
                 <>
                   <div className="bg-zinc-950 border border-zinc-700/70 px-3 py-2 rounded-xl text-center text-xs font-black uppercase text-zinc-300">
-                    ⚖️ Sin ganador • 0 puntos para ambos
+                    ⚖️ Sin ganador • 0 puntos para los dos
                   </div>
                   {participantesSinGanador.map((pNombre, i) => {
                     const pObj = (m.perdedores || []).find(item => item.nombre === pNombre);
@@ -1834,7 +1862,7 @@ function VistaResultados({ luchas, shows }) {
   );
 }
 
-// 4. VISTA REPORTAR LUCHA (CON OPCIÓN "SIN GANADOR" -> 0 PUNTOS A LOS DOS)
+// 4. VISTA REPORTAR LUCHA
 function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVista, setLuchaReciente }) {
   const showsHabilitados = shows.filter(s => s.reportesHabilitados !== false);
 
@@ -1848,16 +1876,33 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
   const esTorneoRelampago = showDestino?.tipoEvento === 'torneo_relampago' && Boolean(showDestino?.torneo);
   const esSinGanador = ganadorUnico === '__SIN_GANADOR__';
 
-  const firmasYaReportadas = React.useMemo(() => {
+  const { firmasExactasReportadas, paresPorEventoReportados } = React.useMemo(() => {
     const setFirmas = new Set();
+    const setParesEvento = new Set();
+
     luchas.forEach(m => {
-      const ganadores = m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador && m.ganador !== 'Sin ganador' ? [m.ganador] : []);
+      const esSG = Boolean(m.sinGanador) || m.ganador === 'Sin ganador';
+      const ganadores = esSG
+        ? []
+        : (m.ganadores && m.ganadores.length > 0 ? m.ganadores : (m.ganador ? [m.ganador] : []));
       const perdedoresNombres = (m.perdedores || []).map(p => p.nombre);
-      const todos = [...ganadores, ...perdedoresNombres, ...(m.participantesSinGanador || [])].filter(Boolean);
+      const combatientes = [
+        ...ganadores,
+        ...perdedoresNombres,
+        ...(m.participantesSinGanador || []),
+        ...(esSG ? (m.participantes || []) : [])
+      ].filter(Boolean);
+      const unicos = Array.from(new Set(combatientes));
       const est = m.estipulacion || 'Normal Match';
-      setFirmas.add(claveFirmaLucha(m.evento || showDestino?.nombre || '', todos, est));
+      const ev = m.evento || showDestino?.nombre || '';
+
+      setFirmas.add(claveFirmaLucha(ev, unicos, est));
+      if (unicos.length >= 2) {
+        setParesEvento.add(`${(ev || '').trim().toLowerCase()}::${claveParticipantesOrdenados(unicos)}`);
+      }
     });
-    return setFirmas;
+
+    return { firmasExactasReportadas: setFirmas, paresPorEventoReportados: setParesEvento };
   }, [luchas, showDestino]);
 
   const luchasPendientesDivision = React.useMemo(() => {
@@ -1866,7 +1911,12 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
       const ultimoId = matchesTorneo[matchesTorneo.length - 1]?.id;
 
       return matchesTorneo
-        .filter(m => m.p1 && m.p2 && !m.winner)
+        .filter(m => {
+          if (!m.p1 || !m.p2) return false;
+          if (m.resuelto || m.winner || m.sinGanador) return false;
+          const parKey = `${(showDestino.nombre || '').trim().toLowerCase()}::${claveParticipantesOrdenados([m.p1, m.p2])}`;
+          return !paresPorEventoReportados.has(parKey);
+        })
         .map(m => {
           const esFinalTorneo = m.id === ultimoId;
           return {
@@ -1891,15 +1941,14 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
     return fuente
       .filter(item => detectarDivisionDeLucha(item, luchadores) === divisionSel)
       .filter(item => {
-        const firma = claveFirmaLucha(
-          item.evento || showDestino?.nombre || '',
-          item.participantes || [],
-          item.estipulacion || 'Normal Match'
-        );
-        return !firmasYaReportadas.has(firma);
+        const ev = item.evento || showDestino?.nombre || '';
+        const parts = item.participantes || [];
+        const firma = claveFirmaLucha(ev, parts, item.estipulacion || 'Normal Match');
+        const parKey = `${(ev || '').trim().toLowerCase()}::${claveParticipantesOrdenados(parts)}`;
+        return !firmasExactasReportadas.has(firma) && !paresPorEventoReportados.has(parKey);
       })
       .sort((a, b) => new Date(a.creado || 0) - new Date(b.creado || 0));
-  }, [esTorneoRelampago, showDestino, cartelera, divisionSel, luchadores, firmasYaReportadas]);
+  }, [esTorneoRelampago, showDestino, cartelera, divisionSel, luchadores, firmasExactasReportadas, paresPorEventoReportados]);
 
   const luchaElegida = luchasPendientesDivision.find(l => l.id === luchaIdSel) || null;
   const participantesLucha = luchaElegida?.participantes || [];
@@ -1964,7 +2013,7 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
 
     const finishersPorGanador = {};
     listaGanadores.forEach(gNombre => {
-      finishersPorGanador[gNombre] = parseInt(finishersPorGanador[gNombre] ?? 1);
+      finishersPorGanador[gNombre] = parseInt(finishersPorParticipante[gNombre] ?? 1);
     });
 
     const ahoraIso = new Date().toISOString();
@@ -1992,13 +2041,14 @@ function VistaReportar({ luchadores, campeones, cartelera, luchas, shows, setVis
 
     await addDoc(collection(db, 'luchas'), nuevaLucha);
 
-    if (esTorneoRelampago && luchaElegida.torneoMatchId && !sinGanadorActivo) {
-      const perdedorUnico = listaPerdedores[0]?.nombre || '';
+    if (esTorneoRelampago && luchaElegida.torneoMatchId) {
+      const perdedorUnico = sinGanadorActivo ? '' : (listaPerdedores[0]?.nombre || '');
       const torneoActualizado = propagarResultadosTorneo(
         showDestino.torneo,
         luchaElegida.torneoMatchId,
-        listaGanadores[0],
-        perdedorUnico
+        sinGanadorActivo ? '' : listaGanadores[0],
+        perdedorUnico,
+        sinGanadorActivo
       );
 
       await updateDoc(doc(db, 'shows', showDestino.id), {
